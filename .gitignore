@@ -1,0 +1,11 @@
+.env
+.superpowers/
+pipeline/.venv/
+__pycache__/
+*.pyc
+node_modules/
+.next/
+supabase/.temp/
+
+web/test-results/
+web/playwright-report/
