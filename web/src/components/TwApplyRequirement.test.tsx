@@ -19,3 +19,10 @@ test('a clean year has no such note', () => {
   render(<TwApplyRequirement requirement={base} locale="zh" dict={zh as Dictionary} />)
   expect(screen.queryByText(/無法辨識/)).toBeNull()
 })
+
+it('leaves out extra entries that have no value', () => {
+  const requirement = { ...base, extra: { 主修樂器: '鋼琴', 篩選順序八: '' } } as unknown as Requirement
+  render(<TwApplyRequirement requirement={requirement} locale="zh" dict={zh as Dictionary} />)
+  expect(document.body.textContent).toContain('主修樂器 鋼琴')
+  expect(document.body.textContent).not.toContain('篩選順序八')
+})

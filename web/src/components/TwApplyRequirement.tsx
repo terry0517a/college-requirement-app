@@ -17,7 +17,7 @@ export default function TwApplyRequirement({
   const t = dict.program
   const thresholds = Object.entries(r.thresholds ?? {}).filter(([, v]) => v !== null && v !== '')
   const multipliers = Object.entries(r.multipliers ?? {}).filter(([, v]) => v !== null)
-  const extra = Object.entries(r.extra ?? {})
+  const extra = Object.entries(r.extra ?? {}).filter(([, v]) => v !== null && v !== '')
   const s2 = r.stage2
   const website = safeHttpUrl(s2?.website)
   const sieveImage = safeHttpUrl(r.sources?.sieve_image)

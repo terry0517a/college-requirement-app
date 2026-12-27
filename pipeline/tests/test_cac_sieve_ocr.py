@@ -389,3 +389,23 @@ def test_single_glyph_substitutions_are_logged(caplog):
         cac_sieve.parse_listening("A")
         cac_sieve.parse_multiplier("5")
     assert "substitution" not in caplog.text
+
+
+@pytest.fixture(scope="module")
+def music():
+    return parse_sieve_image((FIX / "115_002_music_crop.png").read_bytes(), "002")
+
+def test_music_rows_keep_subject_and_skills_test_values_apart(music):
+    # Each row stacks the subject line (國文 後標, 英文 後標) over the skills-test line (主修 均標, 倍率 2.5).
+    assert music.rows_skipped == 0 and music.groups == ["音樂校系"]
+    piano, voice = music.rows
+    assert (piano.cac_code, piano.name, piano.quota) == ("002532", "音樂學系", 19)
+    assert piano.thresholds["國文"] == "後標" and piano.thresholds["英文"] == "後標"
+    assert all(v is None for v in piano.multipliers.values())  # 2.5 is the 主修 multiplier, not 國文's
+    assert {k: v for k, v in piano.extra.items() if v} == {"主修樂器": "鋼琴", "術科主修檢定": "均標", "術科主修倍率": "2.5"}
+    assert [(s.label, s.min_score) for s in piano.sieve] == [("主修84.36", Decimal("84.36"))]
+    assert (voice.quota, voice.extra["主修樂器"], voice.extra["術科主修倍率"]) == (8, "聲樂", "5")
+
+def test_stacked_skills_only_for_a_label_under_a_subject():
+    from collegedata.parsers.cac_sieve import stacked_skills
+    assert stacked_skills(["校系代碼", "主修樂器", "國文主修", "英文副修", "數學A樂理", "自然英聽", "主修"]) == {2: "主修", 3: "副修", 4: "樂理"}

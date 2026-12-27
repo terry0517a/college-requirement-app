@@ -101,6 +101,11 @@ def detect_vlines(gray: np.ndarray, y0: int, y1: int) -> list[int]:
 
 def cell_lines(gray: np.ndarray, y0: int, y1: int, x0: int, x1: int) -> list[np.ndarray]:
     """Crop the cell (inset 2 px) and split it into text-line images."""
+    return [line for _, line in cell_bands(gray, y0, y1, x0, x1)]
+
+
+def cell_bands(gray: np.ndarray, y0: int, y1: int, x0: int, x1: int) -> list[tuple[float, np.ndarray]]:
+    """Text-line images of the cell, each with the height of its centre as a 0..1 share of the cell."""
     cell = gray[y0 + 2:y1 - 1, x0 + 2:x1 - 1]
     ink = cell < INK_DARK
     if ink.sum() < 4:
@@ -119,7 +124,7 @@ def cell_lines(gray: np.ndarray, y0: int, y1: int, x0: int, x1: int) -> list[np.
         xs = np.flatnonzero(ink[a:b + 1].any(axis=0))
         left = max(int(xs[0]) - 6, 0)
         right = min(int(xs[-1]) + 7, cell.shape[1])
-        lines.append(cell[a:b + 1, left:right])
+        lines.append(((a + b) / 2 / cell.shape[0], cell[a:b + 1, left:right]))
     return lines
 
 
@@ -336,6 +341,22 @@ THRESHOLD_KEYS = ("國文", "英文", "數學A", "數學B", "社會", "自然", 
 MULTIPLIER_KEYS = ("國文", "英文", "數學A", "數學B", "社會", "自然", "學測科目組合")
 
 
+# A music table stacks a skills-test line under each subject: the header reads 國文 over 主修, and every
+# data cell holds the subject value on its upper line and the skills-test value on its lower line.
+SKILL_LABELS = ("主修", "副修", "樂理", "視唱", "聽寫")
+
+
+def stacked_skills(header_texts: list[str]) -> dict[int, str]:
+    """Column index -> skills-test label, for columns whose header ends with one below a subject."""
+    out: dict[int, str] = {}
+    for i, raw in enumerate(header_texts):
+        text = normalize_text(raw)
+        skill = next((k for k in SKILL_LABELS if text.endswith(k) and text != k), None)
+        if skill:
+            out[i] = skill
+    return out
+
+
 def map_headers(header_texts: list[str]) -> dict[int, tuple[str, str]] | None:
     seen: set[str] = set()
     mapping: dict[int, tuple[str, str]] = {}
@@ -414,6 +435,31 @@ def _ocr_cell(gray: np.ndarray, y0: int, y1: int, x0: int, x1: int, ocr: OcrEngi
     text = normalize_text("".join(_recognize(ocr, ln, warnings) for ln in lines))
     # ink the engine could not read must never pass as an empty cell ("no requirement")
     return UNREADABLE if lines and not text else text
+
+
+def _ocr_halves(gray: np.ndarray, y0: int, y1: int, x0: int, x1: int, ocr: OcrEngine,
+                warnings: list[str]) -> tuple[str, str]:
+    """Text of the upper and of the lower half of a cell that stacks two values."""
+    halves = ["", ""]
+    for centre, line in cell_bands(gray, y0, y1, x0, x1):
+        text = normalize_text(_recognize(ocr, line, warnings))
+        halves[centre >= 0.5] += text or UNREADABLE
+    return halves[0], halves[1]
+
+
+def _skill_values(skills: dict[str, str]) -> dict[str, str]:
+    """Validated skills-test values for a row's extra; raise ValueError on an unreadable one."""
+    out: dict[str, str] = {}
+    for key, text in skills.items():
+        if key.endswith("檢定"):
+            value = parse_level(text)
+        else:
+            number = parse_multiplier(text)
+            value = None if number is None else str(number)
+        if value is None:
+            raise ValueError(f"bad {key} {text!r}")
+        out[key] = value
+    return out
 
 
 def _group_name(gray: np.ndarray, above: tuple[int, int] | None, ocr: OcrEngine,
@@ -567,14 +613,23 @@ def _parse_table(gray: np.ndarray, table: Table, rows: list[tuple[int, int, bool
         result.warnings.append(f"skip table ({group}): {reason}: {header_texts}")
         return group
     result.groups.append(group)
+    stacked = {i: k for i, k in stacked_skills(header_texts).items()
+               if mapping.get(i, ("", ""))[0] in ("thresholds", "multipliers")}
     for y0, y1 in trows[n_header:]:
         cells = [_ocr_cell(gray, y0, y1, x0, x1, ocr, result.warnings) for x0, x1 in cols]
+        skills: dict[str, str] = {}
+        for i, skill in stacked.items():
+            cells[i], lower = _ocr_halves(gray, y0, y1, *cols[i], ocr, result.warnings)
+            if not _is_missing(lower):
+                skills[f"術科{skill}{'檢定' if mapping[i][0] == 'thresholds' else '倍率'}"] = lower
         for i, (x0, x1) in enumerate(cols):
             if mapping.get(i) == ("base", "overflow") and _is_star_blob(gray, y0, y1, x0, x1):
                 cells[i] = "*"
         log.debug("%s raw cells: %s", school_code, cells)
         try:
-            result.rows.append(_build_row(cells, mapping, school_code, group))
+            row = _build_row(cells, mapping, school_code, group)
+            row.extra.update(_skill_values(skills))
+            result.rows.append(row)
         except ValueError:
             result.rows_skipped += 1
             result.warnings.append(f"skip row: {cells}")

@@ -14,7 +14,8 @@ from collegedata.parsers.cac_sieve import SieveRow, normalize_program_name, pars
 from collegedata.sources import ensure_source
 
 PATHWAY = "tw_apply"
-# Up to CLEAN_SKIP_RATIO of unreadable rows an image counts as clean and every parsed row is written.
+# Up to CLEAN_SKIP_RATIO of unreadable rows an image counts as clean and every parsed row is written
+# (except rows that share one name, which would overwrite one another).
 # Above it, up to MAX_SKIP_RATIO, the image is noisy: a row is written only when a text source vouches
 # for its name (see _vouched), so a misread name can never create a programme.
 CLEAN_SKIP_RATIO = 0.05
@@ -79,6 +80,33 @@ def _vouched(name: str, known: set[str], bases: set[str], suffixes: set[str]) ->
         return True
     parts = _split(name)
     return parts is not None and parts[0] in bases and all(g in suffixes for g in parts[1])
+
+
+# The column that splits one programme into several rows (a music department has one row per
+# instrument, all with the same code and name). Its value becomes part of the programme name.
+MAJOR_HEADER = "主修"
+# Majors a noisy image may attach to a known programme: a value outside this list is treated as misread.
+KNOWN_MAJORS = frozenset({
+    "鋼琴", "聲樂", "小提琴", "中提琴", "大提琴", "低音提琴", "豎琴", "古典吉他", "長笛", "直笛", "雙簧管",
+    "單簧管/豎笛", "低音管", "薩克斯管", "法國號", "小號", "長號", "上低音號", "低音號", "擊樂", "理論作曲",
+    "南胡", "箏", "琵琶", "笛",
+})
+# Whole-value misreadings of 琴 seen on the 113 to 115 images of eight schools (PP-OCRv5).
+MAJOR_REPAIRS = {"鋼季": "鋼琴", "中提零": "中提琴", "低音提季": "低音提琴", "豎<": "豎琴", "筝": "箏"}
+
+
+def row_major(r: SieveRow) -> str | None:
+    """The row's major (instrument), without parentheses, or None when the table has no such column."""
+    for header, value in r.extra.items():
+        if MAJOR_HEADER in header and value and value != "?":
+            value = MAJOR_REPAIRS.get(value, value)
+            return value.replace("(", "/").replace(")", "").strip("/")
+    return None
+
+
+def program_name(r: SieveRow) -> str:
+    name, major = normalize_program_name(r.name, r.gender), row_major(r)
+    return f"{name}({major})" if major else name
 
 
 def requirement_from_row(r: SieveRow, image_url: str, partial: bool = False) -> dict:
@@ -162,31 +190,33 @@ class CacSieveJob:
             raise UnitQualityError(f"{res.rows_skipped}/{total} rows skipped", res.rows_skipped)
         partial = ratio > CLEAN_SKIP_RATIO
         year = roc + 1911
-        rows, skipped = list(res.rows), res.rows_skipped
+        skipped = res.rows_skipped
+        named = [(r, program_name(r)) for r in res.rows]
+        seen = Counter(n for _, n in named)
         if partial:
             inst_id = _institution_id(conn, cache, school_zh, school_map, source_id, url)
             known = {n for (n,) in conn.execute(KNOWN_NAMES_SQL, (inst_id, PATHWAY))}
             bases = known | {n.partition("(")[0] for n in known}
             suffixes = self._known_suffixes(conn)
-            named = [(r, normalize_program_name(r.name, r.gender)) for r in res.rows]
-            seen = Counter(n for _, n in named)
-            rows = []
-            for r, n in named:
-                if not _vouched(n, known, bases, suffixes):
-                    log.warning("CAC sieve %s/%s: noisy image, unknown name not written: %r", roc, code, r.name)
-                elif seen[n] > 1:  # rows that share a name would overwrite one another
-                    log.warning("CAC sieve %s/%s: noisy image, repeated name not written: %r", roc, code, r.name)
-                else:
-                    rows.append(r)
-            if not rows:
-                raise UnitQualityError(
-                    f"{res.rows_skipped}/{total} rows skipped and no row matches a known programme",
-                    res.rows_skipped)
-            skipped += len(res.rows) - len(rows)
+        rows = []
+        for r, n in named:
+            major = row_major(r)
+            plain = normalize_program_name(r.name, r.gender)
+            if partial and not (_vouched(plain, known, bases, suffixes) and (major is None or major in KNOWN_MAJORS)):
+                log.warning("CAC sieve %s/%s: noisy image, unknown name not written: %r", roc, code, n)
+            elif seen[n] > 1:  # rows that share a name would overwrite one another
+                log.warning("CAC sieve %s/%s: repeated name not written: %r", roc, code, n)
+            else:
+                rows.append((r, n))
+        skipped += len(named) - len(rows)
+        if partial and not rows:
+            raise UnitQualityError(
+                f"{res.rows_skipped}/{total} rows skipped and no row matches a known programme",
+                res.rows_skipped)
         count = 0
-        for r in rows:
+        for r, n in rows:
             inst_id = _institution_id(conn, cache, school_zh, school_map, source_id, url)
-            pid = upsert_program(conn, inst_id, normalize_program_name(r.name, r.gender), source_id, url)
+            pid = upsert_program(conn, inst_id, n, source_id, url)
             merge_requirement(conn, pid, year, requirement_from_row(r, url, partial), source_id, url)
             conn.execute(
                 """insert into admission_stat (program_id, year, pathway, min_score, admitted_count,

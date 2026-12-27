@@ -207,6 +207,46 @@ def test_noisy_image_drops_rows_sharing_one_name(db, httpx_mock):
     assert r.status == "success" and _written(db) == ["美術學系(A組)"]
     assert db.execute("select status, rows_written, rows_skipped from cac_fetch").fetchone() == ("done", 1, 5)
 
+def _major(code, major, quota, name="音樂學系"):
+    r = _row(code, name, quota=quota)
+    r.extra = {"主修樂器": major}
+    return r
+
+def test_known_misreadings_of_a_major_are_repaired(db, httpx_mock):
+    _one_school(httpx_mock)
+    rows = [_major("001532", "鋼季", 19), _major("001532", "豎<", 1), _major("001532", "聲樂", 8)]
+    r = run_job(_job(max_schools=1, parse=_noisy(0, rows)), db)
+    assert r.status == "success" and _written(db) == ["音樂學系(聲樂)", "音樂學系(豎琴)", "音樂學系(鋼琴)"]
+
+def _quotas(db):
+    return db.execute("""select p.name_zh, (q.requirement->>'quota')::int from admission_requirement q
+                         join program p on p.id = q.program_id where q.year = 2026 order by p.name_zh collate "C" """).fetchall()
+
+def test_rows_of_one_programme_split_by_major_become_separate_programmes(db, httpx_mock):
+    # A music department is one row per instrument, all with the same code and name; the
+    # instrument column tells them apart, so it becomes part of the programme name.
+    _one_school(httpx_mock)
+    rows = [_major("001532", "鋼琴", 19), _major("001532", "聲樂", 8), _major("001532", "單簧管(豎笛)", 1)]
+    r = run_job(_job(max_schools=1, parse=_noisy(0, rows)), db)
+    assert r.status == "success" and r.rows_written == 3
+    assert _quotas(db) == [("音樂學系(單簧管/豎笛)", 1), ("音樂學系(聲樂)", 8), ("音樂學系(鋼琴)", 19)]
+
+def test_clean_image_rows_sharing_one_name_are_not_written(db, httpx_mock):
+    _one_school(httpx_mock)
+    rows = [_row(f"0010{i}2", f"第{i}學系") for i in range(40)] + [_row("001992", "音樂學系", quota=1), _row("001992", "音樂學系", quota=2)]
+    r = run_job(_job(max_schools=1, parse=_noisy(0, rows)), db)
+    assert r.status == "success" and r.rows_written == 40
+    assert db.execute("select count(*) from program where name_zh = '音樂學系'").fetchone() == (0,)
+    assert db.execute("select status, rows_written, rows_skipped from cac_fetch").fetchone() == ("done", 40, 2)
+
+def test_noisy_image_keeps_a_known_major_of_a_known_programme(db, httpx_mock):
+    # 鋼深 is a misreading: it is not an instrument the job knows, so it creates nothing.
+    _known_program(db, "音樂學系")
+    _one_school(httpx_mock)
+    rows = [_major("001532", "鋼琴", 19), _major("001532", "鋼深", 8), _major("001542", "鋼琴", 3, name="音藥學系")]
+    r = run_job(_job(max_schools=1, parse=_noisy(1, rows)), db)
+    assert r.status == "success" and _written(db) == ["音樂學系(鋼琴)"]
+
 def test_clean_image_is_not_marked_partial_and_may_add_programs(db, httpx_mock):
     _one_school(httpx_mock)
     rows = [_row(f"0010{i}2", f"第{i}學系") for i in range(20)]
