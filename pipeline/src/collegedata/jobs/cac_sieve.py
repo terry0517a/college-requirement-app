@@ -1,7 +1,10 @@
 import datetime
 import logging
 import re
+import unicodedata
 from collections import Counter
+
+import httpx
 
 from psycopg.types.json import Jsonb
 
@@ -9,7 +12,9 @@ from collegedata.cac_http import CacFetcher, make_client
 from collegedata.jobs.cac_common import (
     BASE, Budget, UnitQualityError, finish, merge_requirement, pending_units, run_units, upsert_program,
 )
+from collegedata.jobs.cac_rules import query_url
 from collegedata.jobs.uac import UnknownSchoolError, _institution_id, load_school_map
+from collegedata.parsers.cac_rules import find_system_url, parse_listing_names
 from collegedata.parsers.cac_sieve import SieveRow, normalize_program_name, parse_sieve_image
 from collegedata.sources import ensure_source
 
@@ -82,6 +87,11 @@ def _vouched(name: str, known: set[str], bases: set[str], suffixes: set[str]) ->
     return parts is not None and parts[0] in bases and all(g in suffixes for g in parts[1])
 
 
+def _canon(name: str) -> str:
+    """Comparison key for a programme name: NFKC, no whitespace, every dash a hyphen."""
+    return re.sub(r"[\u2010-\u2015\u2212]", "-", re.sub(r"\s+", "", unicodedata.normalize("NFKC", name)))
+
+
 # The column that splits one programme into several rows (a music department has one row per
 # instrument, all with the same code and name). Its value becomes part of the programme name.
 MAJOR_HEADER = "主修"
@@ -104,8 +114,11 @@ def row_major(r: SieveRow) -> str | None:
     return None
 
 
-def program_name(r: SieveRow) -> str:
-    name, major = normalize_program_name(r.name, r.gender), row_major(r)
+def program_name(r: SieveRow, official: dict[str, str] | None = None) -> str:
+    """The programme name a row is written under. A name on the school's official list of that year
+    is spelled as the list spells it (the image differs in dashes at most)."""
+    listed = (official or {}).get(_canon(r.name))
+    name, major = normalize_program_name(listed or r.name, r.gender), row_major(r)
     return f"{name}({major})" if major else name
 
 
@@ -139,11 +152,34 @@ class CacSieveJob:
         self.parse = parse
         self.budget = budget
         self._suffixes: set[str] | None = None
+        self._systems: dict[int, str | None] = {}
 
     def _known_suffixes(self, conn) -> set[str]:
         if self._suffixes is None:
             self._suffixes = {g for (n,) in conn.execute(ALL_KNOWN_NAMES_SQL, (PATHWAY,)) for g in _GROUP.findall(n)}
         return self._suffixes
+
+    def _official_names(self, roc: int, code: str) -> dict[str, str]:
+        """The school's programme names on CAC's own listing for that year, keyed by _canon. The
+        listing is text, so it vouches for the names of that year's image; CAC keeps it online for
+        about two years. Empty when it is gone or cannot be read: the image is then judged without it."""
+        try:
+            if roc not in self._systems:
+                resp = self.fetcher.get(query_url(roc))
+                self._systems[roc] = find_system_url(resp.text, roc) if resp.status_code == 200 else None
+            system = self._systems[roc]
+            if system is None:
+                return {}
+            listing = self.fetcher.post(
+                system + "ShowGsd.php",
+                data={"TxtGsdCode": code, "SubTxtGsdCode": "依校系代碼查詢", "action": "SubTxtGsdCode"})
+            if listing.status_code != 200:
+                return {}
+            names = [normalize_program_name(n, None) for n in parse_listing_names(listing.text)]
+        except httpx.HTTPError as e:
+            log.warning("CAC sieve %s/%s: official programme list not read: %s", roc, code, e)
+            return {}
+        return {_canon(n): n for n in names}
 
     def run(self, conn) -> int:
         if self.budget is None:  # once per job instance, never per attempt
@@ -191,18 +227,22 @@ class CacSieveJob:
         partial = ratio > CLEAN_SKIP_RATIO
         year = roc + 1911
         skipped = res.rows_skipped
-        named = [(r, program_name(r)) for r in res.rows]
-        seen = Counter(n for _, n in named)
+        official: dict[str, str] = {}
         if partial:
+            official = self._official_names(roc, code)
             inst_id = _institution_id(conn, cache, school_zh, school_map, source_id, url)
             known = {n for (n,) in conn.execute(KNOWN_NAMES_SQL, (inst_id, PATHWAY))}
             bases = known | {n.partition("(")[0] for n in known}
             suffixes = self._known_suffixes(conn)
+        named = [(r, program_name(r, official)) for r in res.rows]
+        seen = Counter(n for _, n in named)
         rows = []
         for r, n in named:
             major = row_major(r)
             plain = normalize_program_name(r.name, r.gender)
-            if partial and not (_vouched(plain, known, bases, suffixes) and (major is None or major in KNOWN_MAJORS)):
+            listed = _canon(r.name) in official
+            if partial and not ((listed or _vouched(plain, known, bases, suffixes))
+                                and (major is None or major in KNOWN_MAJORS)):
                 log.warning("CAC sieve %s/%s: noisy image, unknown name not written: %r", roc, code, n)
             elif seen[n] > 1:  # rows that share a name would overwrite one another
                 log.warning("CAC sieve %s/%s: repeated name not written: %r", roc, code, n)

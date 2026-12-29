@@ -409,3 +409,11 @@ def test_music_rows_keep_subject_and_skills_test_values_apart(music):
 def test_stacked_skills_only_for_a_label_under_a_subject():
     from collegedata.parsers.cac_sieve import stacked_skills
     assert stacked_skills(["校系代碼", "主修樂器", "國文主修", "英文副修", "數學A樂理", "自然英聽", "主修"]) == {2: "主修", 3: "副修", 4: "樂理"}
+
+
+def test_known_misreadings_inside_a_programme_name_are_repaired():
+    from collegedata.parsers.cac_sieve import _repair_name
+    assert _repair_name("學習科學學土學位學程") == "學習科學學士學位學程"
+    assert _repair_name("社曾教育學系") == "社會教育學系"
+    assert _repair_name("営養科學學土學位學程") == "營養科學學士學位學程"
+    assert _repair_name("土木工程學系") == "土木工程學系"

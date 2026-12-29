@@ -328,7 +328,9 @@ OCR_CONFUSIONS = {
     # a lone multiplier 5 read as u
     "multiplier_glyphs": {"u": "5"},
     # 歷 (歷史學系) read as the Japanese form 歴
-    "name_chars": {"歴": "歷"},
+    "name_chars": {"歴": "歷", "営": "營"},
+    # 114 師大 (002): 士 read as 土 in 學士學位學程, 會 read as 曾 in 社會教育學系 (anywhere in a name)
+    "name_text": {"學土學位": "學士學位", "社曾": "社會"},
     # 114 台大: the overflow star read as "-"; a lone ink blob no wider than this x its height is a star
     "star_max_aspect": 1.3,
     # number_dots: a multiplier / min score 2.5 read as 2..5 -> repeated dots collapse (collapse_dots)
@@ -483,6 +485,8 @@ def _group_name(gray: np.ndarray, above: tuple[int, int] | None, ocr: OcrEngine,
 
 def _repair_name(name: str) -> str:
     name = name.translate(str.maketrans(OCR_CONFUSIONS["name_chars"]))
+    for wrong, right in OCR_CONFUSIONS["name_text"].items():
+        name = name.replace(wrong, right)
     for prefix, fixed in OCR_CONFUSIONS["name_repairs"].items():
         if name.startswith(prefix):
             repaired = fixed + name[len(prefix):]

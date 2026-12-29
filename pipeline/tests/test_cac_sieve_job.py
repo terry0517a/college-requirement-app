@@ -6,6 +6,7 @@ from collegedata.cac_http import CacFetcher
 from collegedata.parsers.cac_sieve import SieveRow, SieveLevel, SieveParseResult
 from collegedata.jobs.cac_sieve import CacSieveJob, target_years, parse_college_list, college_list_url, image_url
 from collegedata.jobs.cac_common import Budget
+from collegedata.jobs.cac_rules import query_url
 from collegedata.runner import run_job
 
 FIX = pathlib.Path(__file__).with_name("fixtures") / "cac"
@@ -114,8 +115,15 @@ def _noisy(n_skipped, rows):
     def parse(png, school_code, ocr=None): return SieveParseResult(rows, n_skipped, ["skip"], ["一般校系"])
     return parse
 
-def _one_school(httpx_mock):
+def _one_school(httpx_mock, listing=None):
+    """One school with a 115 image. listing: the HTML of CAC's own 115 programme list of the school,
+    or None when CAC no longer publishes that year's system."""
     _mock_year(httpx_mock, 115, pngs=("001",))
+    if listing is None:
+        httpx_mock.add_response(url=query_url(115), status_code=404, is_reusable=True, is_optional=True)
+    else:
+        httpx_mock.add_response(url=query_url(115), text='<a href="./system/ColQry_x/">q</a>')
+        httpx_mock.add_response(url="https://www.cac.edu.tw/apply115/system/ColQry_x/ShowGsd.php", method="POST", text=listing)
     for roc in (114, 113): httpx_mock.add_response(url=college_list_url(roc), status_code=404, is_reusable=True)
 
 def _known_program(db, name, school="國立臺灣大學"):
@@ -194,6 +202,35 @@ def test_noisy_image_base_must_belong_to_the_same_school(db, httpx_mock):
     rows = [_row("001012", "教育學系"), _row("001022", "資訊工程學系(APCS組)")]
     r = run_job(_job(max_schools=1, parse=_noisy(1, rows)), db)
     assert r.status == "success" and _written(db) == ["教育學系"]
+
+def _listing(*names):
+    return "".join(f"<tr><td><b>國立臺灣大學   <br>{n}     <font color=#FF0000>(00101{i})</font></b></td></tr>"
+                   for i, n in enumerate(names))
+
+def test_noisy_image_keeps_a_name_on_the_official_list_of_that_year(db, httpx_mock):
+    # a group that existed that year only: no rules page knows it, CAC's own list of the year does
+    _known_program(db, "中國文學系")
+    rows = [_row("001012", "中國文學系"), _row("001022", "中國音樂學系作曲組"), _row("001032", "中國音樂學系作典組")]
+    _one_school(httpx_mock, _listing("中國文學系", "中國音樂學系作曲組"))
+    r = run_job(_job(max_schools=1, parse=_noisy(1, rows)), db)
+    assert r.status == "success" and _written(db) == ["中國文學系", "中國音樂學系作曲組"]
+
+def test_official_list_name_is_written_as_the_list_spells_it(db, httpx_mock):
+    # the image has a hyphen where the list has a full-width bracket and an en dash
+    _known_program(db, "中國文學系")
+    rows = [_row("001012", "中國文學系"), _row("001022", "中國音樂學系擦弦組(一)-胡琴")]
+    _one_school(httpx_mock, _listing("中國文學系", "中國音樂學系擦弦組（一）–胡琴"))
+    run_job(_job(max_schools=1, parse=_noisy(1, rows)), db)
+    assert _written(db) == ["中國文學系", "中國音樂學系擦弦組(一)–胡琴"]
+
+def test_noisy_image_is_judged_without_the_list_when_it_cannot_be_read(db, httpx_mock):
+    _known_program(db, "中國文學系")
+    rows = [_row("001012", "中國文學系"), _row("001022", "中國音樂學系作曲組")]
+    _mock_year(httpx_mock, 115, pngs=("001",))
+    for roc in (114, 113): httpx_mock.add_response(url=college_list_url(roc), status_code=404, is_reusable=True)
+    httpx_mock.add_exception(httpx.ConnectError("down"), url=query_url(115))
+    r = run_job(_job(max_schools=1, parse=_noisy(1, rows)), db)
+    assert r.status == "success" and _written(db) == ["中國文學系"]
 
 def test_noisy_image_drops_rows_sharing_one_name(db, httpx_mock):
     # Several rows read with the same name (the part that tells them apart was lost) would
@@ -343,6 +380,7 @@ def test_failed_unit_records_rows_skipped(db, httpx_mock):
         return SieveParseResult([_row("001012", "中國文學系")], 1, [], ["一般校系"])
     _mock_year(httpx_mock, 115, pngs=("001", "002"))
     for roc in (114, 113): httpx_mock.add_response(url=college_list_url(roc), status_code=404, is_reusable=True)
+    httpx_mock.add_response(url=query_url(115), status_code=404)
     run_job(_job(max_schools=2, parse=skippy), db)
     assert db.execute("select status, rows_written, rows_skipped from cac_fetch where school_code='001'").fetchone() == ("failed", 0, 1)
 

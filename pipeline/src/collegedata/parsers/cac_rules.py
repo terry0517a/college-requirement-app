@@ -56,6 +56,11 @@ def parse_code_list(html: str) -> list[str]:
     return list(dict.fromkeys(re.findall(r"html/\d{3}_(\d{6})\.htm", html)))
 
 
+def parse_listing_names(html: str) -> list[str]:
+    """Programme names of a school's listing page, as printed before each red (code)."""
+    return [n.strip() for n in re.findall(r"<br>\s*([^<>]+?)\s*<font[^>]*>\(\d{6}\)", html)]
+
+
 class _Cells(HTMLParser):
     """Collects every <td> as (class tokens, inner HTML); tolerant of sloppy markup."""
 

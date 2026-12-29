@@ -141,3 +141,11 @@ def test_skills_test_that_counts_becomes_a_stage2_item_and_an_extra():
 def test_unknown_extra_column_count_is_still_rejected():
     with pytest.raises(ValueError, match="g3 cell count"):
         parse_rules_page(_page(g3=["國文", "均標", "3", "*1.00", "20%", "面試", "--", "40%", "x"]))
+
+
+def test_parse_listing_names_reads_the_name_before_each_code():
+    from collegedata.parsers.cac_rules import parse_listing_names
+    html = ("<tr><td title='校系名稱及代碼'><b>國立臺灣藝術大學      <br>中國音樂學系擦弦組（一）–胡琴     "
+            "<font color=#FF0000>(056092)</font></b></td><td>6</td></tr>"
+            "<tr><td><b>國立臺灣藝術大學 <br>音樂學系 <font color=#FF0000>(056052)</font></b></td></tr>")
+    assert parse_listing_names(html) == ["中國音樂學系擦弦組（一）–胡琴", "音樂學系"]
