@@ -2,7 +2,7 @@
 
 以下手動步驟只需由儲存庫擁有者做一次。
 
-1. 到 [supabase.com](https://supabase.com) 建立免費專案。Region 請選美國區域（例如 East US）：GitHub Actions 的執行機器在美國，而 pipeline 每次執行會發出數萬次小型查詢，資料庫離得越近越快。
+1. 到 [supabase.com](https://supabase.com) 建立免費專案。Region 請選美國區域（例如 East US）：GitHub Actions 的執行機器在美國，而 pipeline 每次執行會發出數萬次小型查詢，資料庫離得越近越快。（目前的正式專案建在首爾區域，執行較慢但可正常運作。）
 2. 在專案 Settings → Database 取得連線字串，選 Session pooler 模式。
 3. 本機執行 `supabase link --project-ref <ref>`，再執行 `supabase db push` 套用 migration。
 4. 到 GitHub 儲存庫 Settings → Secrets and variables → Actions 新增三個 secrets：
