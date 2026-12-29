@@ -26,6 +26,7 @@ PATHWAY = "tw_apply"
 CLEAN_SKIP_RATIO = 0.05
 MAX_SKIP_RATIO = 0.5
 TIEBREAK = "同級分超額篩選"
+LIST_YEARS_AHEAD = 2
 
 log = logging.getLogger(__name__)
 
@@ -102,7 +103,8 @@ KNOWN_MAJORS = frozenset({
     "南胡", "箏", "琵琶", "笛",
 })
 # Whole-value misreadings of 琴 seen on the 113 to 115 images of eight schools (PP-OCRv5).
-MAJOR_REPAIRS = {"鋼季": "鋼琴", "中提零": "中提琴", "低音提季": "低音提琴", "豎<": "豎琴", "筝": "箏"}
+MAJOR_REPAIRS = {"鋼季": "鋼琴", "小提季": "小提琴", "中提零": "中提琴", "大提季": "大提琴", "低音提季": "低音提琴",
+                 "豎<": "豎琴", "筝": "箏"}
 
 
 def row_major(r: SieveRow) -> str | None:
@@ -153,6 +155,7 @@ class CacSieveJob:
         self.budget = budget
         self._suffixes: set[str] | None = None
         self._systems: dict[int, str | None] = {}
+        self._listings: dict[tuple[int, str], dict[str, str]] = {}
 
     def _known_suffixes(self, conn) -> set[str]:
         if self._suffixes is None:
@@ -160,9 +163,18 @@ class CacSieveJob:
         return self._suffixes
 
     def _official_names(self, roc: int, code: str) -> dict[str, str]:
-        """The school's programme names on CAC's own listing for that year, keyed by _canon. The
-        listing is text, so it vouches for the names of that year's image; CAC keeps it online for
-        about two years. Empty when it is gone or cannot be read: the image is then judged without it."""
+        """The school's programme names on CAC's own listings, keyed by _canon: the image's year and
+        the LIST_YEARS_AHEAD years after it, since CAC takes a listing offline after about two years
+        and most names outlive a year. A listing is text, so it vouches for a name the image shows."""
+        names: dict[str, str] = {}
+        for year in range(roc + LIST_YEARS_AHEAD, roc - 1, -1):  # the image's own year wins
+            names.update(self._listing(year, code))
+        return names
+
+    def _listing(self, roc: int, code: str) -> dict[str, str]:
+        """One year's listing of a school. Empty when it is gone or cannot be read."""
+        if (roc, code) in self._listings:
+            return self._listings[roc, code]
         try:
             if roc not in self._systems:
                 resp = self.fetcher.get(query_url(roc))
@@ -179,7 +191,8 @@ class CacSieveJob:
         except httpx.HTTPError as e:
             log.warning("CAC sieve %s/%s: official programme list not read: %s", roc, code, e)
             return {}
-        return {_canon(n): n for n in names}
+        self._listings[roc, code] = {_canon(n): n for n in names}
+        return self._listings[roc, code]
 
     def run(self, conn) -> int:
         if self.budget is None:  # once per job instance, never per attempt

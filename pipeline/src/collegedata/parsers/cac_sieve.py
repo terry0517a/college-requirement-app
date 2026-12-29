@@ -328,9 +328,13 @@ OCR_CONFUSIONS = {
     # a lone multiplier 5 read as u
     "multiplier_glyphs": {"u": "5"},
     # 歷 (歷史學系) read as the Japanese form 歴
-    "name_chars": {"歴": "歷", "営": "營"},
-    # 114 師大 (002): 士 read as 土 in 學士學位學程, 會 read as 曾 in 社會教育學系 (anywhere in a name)
-    "name_text": {"學土學位": "學士學位", "社曾": "社會"},
+    # ... and other Japanese or simplified forms of a traditional character (113 and 114 images)
+    "name_chars": {"歴": "歷", "営": "營", "营": "營", "费": "費", "经": "經", "内": "內", "鹰": "鷹",
+                   "统": "統", "艺": "藝", "舆": "與"},
+    # look-alike characters inside a word no programme name can contain as read (113 to 115 images):
+    # 士 as 土, 會 as 曾, 發 as 髮, 閒 as 間
+    "name_text": {"學土": "學士", "爵土": "爵士", "社曾": "社會", "曾計": "會計", "髮展": "發展", "開髮": "開發",
+                  "休間": "休閒", "休聞": "休閒", "學繫": "學系"},
     # 114 台大: the overflow star read as "-"; a lone ink blob no wider than this x its height is a star
     "star_max_aspect": 1.3,
     # number_dots: a multiplier / min score 2.5 read as 2..5 -> repeated dots collapse (collapse_dots)

@@ -119,12 +119,18 @@ def _one_school(httpx_mock, listing=None):
     """One school with a 115 image. listing: the HTML of CAC's own 115 programme list of the school,
     or None when CAC no longer publishes that year's system."""
     _mock_year(httpx_mock, 115, pngs=("001",))
-    if listing is None:
-        httpx_mock.add_response(url=query_url(115), status_code=404, is_reusable=True, is_optional=True)
-    else:
-        httpx_mock.add_response(url=query_url(115), text='<a href="./system/ColQry_x/">q</a>')
-        httpx_mock.add_response(url="https://www.cac.edu.tw/apply115/system/ColQry_x/ShowGsd.php", method="POST", text=listing)
     for roc in (114, 113): httpx_mock.add_response(url=college_list_url(roc), status_code=404, is_reusable=True)
+    _no_listing(httpx_mock, *((115, 116, 117) if listing is None else (116, 117)))
+    if listing is not None:
+        _mock_listing(httpx_mock, 115, listing)
+
+def _no_listing(httpx_mock, *rocs):
+    for roc in rocs:
+        httpx_mock.add_response(url=query_url(roc), status_code=404, is_reusable=True, is_optional=True)
+
+def _mock_listing(httpx_mock, roc, listing):
+    httpx_mock.add_response(url=query_url(roc), text='<a href="./system/ColQry_x/">q</a>')
+    httpx_mock.add_response(url=f"https://www.cac.edu.tw/apply{roc}/system/ColQry_x/ShowGsd.php", method="POST", text=listing)
 
 def _known_program(db, name, school="國立臺灣大學"):
     """A programme whose name came from a text source (a rules page), not from an image."""
@@ -223,12 +229,24 @@ def test_official_list_name_is_written_as_the_list_spells_it(db, httpx_mock):
     run_job(_job(max_schools=1, parse=_noisy(1, rows)), db)
     assert _written(db) == ["中國文學系", "中國音樂學系擦弦組(一)–胡琴"]
 
+def test_noisy_image_keeps_a_name_on_the_list_of_a_following_year(db, httpx_mock):
+    # CAC has taken the image's own year offline; the next year's list still names the programme
+    _known_program(db, "中國文學系")
+    rows = [_row("001012", "中國文學系"), _row("001022", "中國音樂學系作曲組")]
+    _mock_year(httpx_mock, 115, pngs=("001",))
+    for roc in (114, 113): httpx_mock.add_response(url=college_list_url(roc), status_code=404, is_reusable=True)
+    _no_listing(httpx_mock, 115, 117)
+    _mock_listing(httpx_mock, 116, _listing("中國音樂學系作曲組"))
+    run_job(_job(max_schools=1, parse=_noisy(1, rows)), db)
+    assert _written(db) == ["中國文學系", "中國音樂學系作曲組"]
+
 def test_noisy_image_is_judged_without_the_list_when_it_cannot_be_read(db, httpx_mock):
     _known_program(db, "中國文學系")
     rows = [_row("001012", "中國文學系"), _row("001022", "中國音樂學系作曲組")]
     _mock_year(httpx_mock, 115, pngs=("001",))
     for roc in (114, 113): httpx_mock.add_response(url=college_list_url(roc), status_code=404, is_reusable=True)
     httpx_mock.add_exception(httpx.ConnectError("down"), url=query_url(115))
+    _no_listing(httpx_mock, 116, 117)
     r = run_job(_job(max_schools=1, parse=_noisy(1, rows)), db)
     assert r.status == "success" and _written(db) == ["中國文學系"]
 
@@ -380,7 +398,7 @@ def test_failed_unit_records_rows_skipped(db, httpx_mock):
         return SieveParseResult([_row("001012", "中國文學系")], 1, [], ["一般校系"])
     _mock_year(httpx_mock, 115, pngs=("001", "002"))
     for roc in (114, 113): httpx_mock.add_response(url=college_list_url(roc), status_code=404, is_reusable=True)
-    httpx_mock.add_response(url=query_url(115), status_code=404)
+    _no_listing(httpx_mock, 115, 116, 117)
     run_job(_job(max_schools=2, parse=skippy), db)
     assert db.execute("select status, rows_written, rows_skipped from cac_fetch where school_code='001'").fetchone() == ("failed", 0, 1)
 
