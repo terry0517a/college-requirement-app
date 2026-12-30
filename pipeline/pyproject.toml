@@ -17,7 +17,6 @@ dependencies = [
 dev = [
     "pytest>=8",
     "pytest-httpx>=0.30",
-    "pypdf>=5",
 ]
 
 [project.scripts]

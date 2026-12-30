@@ -22,7 +22,7 @@
 5. Actions log 中年度探測沒有 HTTP 400。
 6. 確認 `fetch_log` 的 `error` 欄位不含 api_key。
 7. 執行 `select count(*) from institution where country_code='US' and scorecard_id is null`，記下重複的 Hipo 列數量（計畫 3 會隱藏）。
-8. 若未來發現有「只提供遠距」的科系（Scorecard 旗標值 2），目前會被略過，屆時再決定。
+8. Scorecard 的科系旗標值 1（有開設）與 2（只以遠距方式開設）都算「有開設」；值 0 才是沒有。例如紐約大學的資訊、商管、數學領域是 2。
 
 ## 網站（Vercel）
 
@@ -51,6 +51,14 @@
 4. **首次部署前，必須已完成管線的初始載入**（見本文件上方第一節的第 5 步）。網站在建置時會讀取資料庫，若資料庫還是空的，頁面會沒有內容。
 
 5. **每週資料更新後，網站最慢一天內反映。** 網站頁面有快取，管線寫入新資料後不會立即顯示；多數頁面數小時內更新，最慢一天內反映。
+
+### 之後更新網站時的順序
+
+`supabase/migrations/` 有新檔案時，**先套用資料庫變更，再推程式**。Vercel 在 `main` 有新 commit 時會立刻自動部署，程式比資料庫先到的話，新頁面會查不到新的資料表。
+
+1. 在專案資料夾執行 `supabase db push --linked --dry-run`，確認列出來的是預期的新檔案；再執行 `supabase db push --linked` 套用。
+2. 把程式推上 `main`，等 Vercel 部署完成。
+3. 資料格式有變時（說明會寫在該次更新裡），到 Actions 手動重跑對應的 pipeline 工作。
 
 ## 寫入身分與後台
 
@@ -152,7 +160,22 @@
 | `cac_sieve` | `0 3 * * 5` | 每週五 03:00（UTC）；甄選會「篩選標準」圖片 OCR。額度制：每次最多處理 10 所學校、最長 75 分鐘（`CAC_MAX_SCHOOLS`、`CAC_TIME_BUDGET_MINUTES`；時間額度上限 90 分鐘，設更大會被降為 90），已完成的學校／學年記在 `cac_fetch`，累積完成、不重抓。初次載入請到 Actions 手動執行並設 `time_budget_minutes=90` 多跑幾次（`max_schools` 可設 30，但通常先用完的是時間額度：圖片下載約 5 KB/s，一張圖 6–7 分鐘，每次約 10–13 張）：三個學年約 195 張圖 → 約 15–20 次 |
 | `cac_rules` | `0 3 * * 6` | 每週六 03:00（UTC）；當年度校系分則頁面。同為額度制、累積完成；初次載入同樣手動設 `max_schools=30`、`time_budget_minutes=90`：約 64 所，每頁間隔 3 秒、一所約 70 頁（約 4 分鐘），每次約 20–25 所 → 約 3 次 |
 
-兩個 cac job 不需要額外 secret，只用 `DATABASE_URL`。
+| `tw_tidy` | 接在 `uac`、`cac_sieve`、`cac_rules` 之後自動執行 | 把同一個校系的不同寫法併成一列，說明見下方「整理台灣校系名稱」 |
+
+兩個 cac job 與 `tw_tidy` 不需要額外 secret，只用 `DATABASE_URL`。
+
+另有兩個獨立的 workflow：`owner-notice`（每天 01:30 UTC，見下方「有內容等你處理時的通知」）與 `keepalive`（每週一，見最後一節）。
+
+## 整理台灣校系名稱（tw_tidy）
+
+台灣校系的名稱來自三個地方：分則頁面與分發結果是文字，篩選標準是圖片辨識出來的。同一個校系會被寫成好幾種樣子（臺／台、全形半形括號、有沒有空格），圖片辨識偶爾也會看錯一個字，結果同一個校系的不同年度被分到兩個頁面。`tw_tidy` 把它們併回一列：
+
+1. 寫法不同但其實相同的名稱，算同一個校系。
+2. 只在圖片上出現過、而且跟文字來源的某個名稱只差一個字的，視為看錯，併到那個名稱。
+3. 併完之後沒有任何資料、也沒有案例指向它的空名稱會被刪掉。
+4. 兩列在同一年都有結果時不會合併（除非兩列的校系代碼相同，代表是同一列被讀了兩次）。
+
+每一個動作都會寫進執行紀錄。想先看它會做什麼、不要真的改：到 Actions → `pipeline` → Run workflow，`job` 選 `tw_tidy`，勾選 `dry_run`，執行後打開紀錄，每一行 `tw_tidy: … joins …`（合併）、`… renamed …`（改名）、`… removed …`（刪除空名稱）就是它會做的事，最後一行是總數與 `dry run, nothing was changed`；確認沒問題再不勾 `dry_run` 執行一次。平常不用手動跑，三個台灣來源的工作結束後會自動接著執行。
 
 ## 重抓甄選會資料
 
@@ -174,9 +197,18 @@ select job, roc_year, school_code, status, attempts, error from cac_fetch where 
 
 排程或手動執行失敗時，workflow 會自動建立標題為 `[pipeline] <job> failed on <日期>` 的 Issue，內含該次執行的連結，並指派給儲存庫擁有者，因此 GitHub 會寄 email 通知擁有者。
 
+## 有內容等你處理時的通知（owner-notice）
+
+有寫文字的投稿與訪客的錯誤回報都要等擁有者處理，網站本身不會寄信。`owner-notice` workflow 每天 01:30（UTC，台北 09:30）查一次資料庫：
+
+- 有「待審核的案例」或「未處理的回報」時，建立一則標題為 `[admin] 有內容等你處理` 的 Issue 並指派給儲存庫擁有者，GitHub 會寄 email。
+- Issue 開著的期間，數量增加時會在同一則 Issue 留言（會再寄一次 email）；數量減少只會默默更新數字；全部處理完會自動關閉。
+- 儲存庫是公開的，所以 Issue 裡只有兩個數字，不會出現任何投稿或回報的內容。
+- 只用到 `DATABASE_URL` 這個既有的 secret。想讓 Issue 裡直接有後台連結，可到 GitHub 儲存庫 Settings → Secrets and variables → Actions → Variables 新增一個變數 `SITE_URL`（網站網址，結尾不要加 `/`）；不設也可以。
+
 ## 保持運作（keepalive）
 
 `keepalive` workflow 每週一 02:00（UTC）自動執行一次，也可手動 `workflow_dispatch`，原因有二：
 
-1. GitHub 會在公開儲存庫連續 60 天沒有 commit 時自動停用排程 workflow。keepalive 每週透過 API 重新啟用 `pipeline.yml` 與 `keepalive.yml`，排程因此不會被停用。
+1. GitHub 會在公開儲存庫連續 60 天沒有 commit 時自動停用排程 workflow。keepalive 每週透過 API 重新啟用 `pipeline.yml`、`keepalive.yml` 與 `owner-notice.yml`，排程因此不會被停用。
 2. Supabase 免費專案約 7 天沒有活動就會暫停。keepalive 每週以 `DATABASE_URL` 連線並執行 `select 1`，讓資料庫保持活動。
