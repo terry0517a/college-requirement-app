@@ -12,6 +12,7 @@ import { strengthFieldLabel } from '@/lib/strength-labels'
 import { groupSources, stepSubjects, type SourceGroup } from '@/lib/compare-view'
 import type { CompareItem } from '@/lib/queries/compare'
 import { safeHttpUrl } from '@/lib/url'
+import { pageMetadata } from '@/lib/seo'
 import { CompareClear, CompareListSync, CompareRemove } from '@/components/CompareActions'
 import CompareFit from '@/components/CompareFit'
 import CompareRedirect from '@/components/CompareRedirect'
@@ -20,12 +21,9 @@ import CompareScroller from '@/components/CompareScroller'
 export async function generateMetadata({ params }: PageProps<'/[locale]/compare'>): Promise<Metadata> {
   const { locale } = await params
   if (!hasLocale(locale)) notFound()
-  return {
-    title: (await getDictionary(locale)).compare.title,
-    alternates: { languages: { 'zh-Hant-TW': '/zh/compare', en: '/en/compare' } },
-    // Every combination of ids is its own address.
-    robots: { index: false, follow: true },
-  }
+  const dict = await getDictionary(locale)
+  // Not indexed: every combination of ids is its own address.
+  return pageMetadata({ locale, path: '/compare', title: dict.compare.title, description: dict.home.featCompareDesc, index: false })
 }
 
 export default async function ComparePage({ params, searchParams }: PageProps<'/[locale]/compare'>) {

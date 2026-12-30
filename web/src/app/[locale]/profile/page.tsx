@@ -3,16 +3,20 @@ import { notFound } from 'next/navigation'
 import { hasLocale } from '@/i18n/config'
 import { getDictionary } from '@/i18n/dictionaries'
 import { getFields } from '@/lib/data'
+import { pageMetadata } from '@/lib/seo'
 import ProfileForm from '@/components/ProfileForm'
 
 export async function generateMetadata({ params }: PageProps<'/[locale]/profile'>): Promise<Metadata> {
   const { locale } = await params
   if (!hasLocale(locale)) notFound()
-  return {
-    title: (await getDictionary(locale)).profile.title,
-    alternates: { languages: { 'zh-Hant-TW': '/zh/profile', en: '/en/profile' } },
-    robots: { index: false, follow: true },
-  }
+  const dict = await getDictionary(locale)
+  return pageMetadata({
+    locale,
+    path: '/profile',
+    title: dict.profile.title,
+    description: [dict.home.featFitDesc, dict.profile.privacy].join(locale === 'zh' ? '' : ' '),
+    index: false,
+  })
 }
 
 export default async function ProfilePage({ params }: PageProps<'/[locale]/profile'>) {

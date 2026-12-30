@@ -1,4 +1,7 @@
 // @vitest-environment node
+import { sql } from '@/db/client'
+import { computeFit } from '@/lib/fit/compute'
+import { emptyProfile, type Profile } from '@/lib/profile/schema'
 import { getFitData } from './fit-data'
 
 test('TW: program 101 has latest sieve (2026) and thresholds as numbers', async () => {
@@ -62,4 +65,35 @@ test('US: test-optional school has sat null; programs include all and CIP', asyn
   expect(ps.map((p) => p.code).sort()).toEqual(['11', '14', 'all'])
   expect(ps.every((p) => p.tw === null)).toBe(true)
   expect(ps.find((p) => p.code === '11')).toMatchObject({ id: 1002, field: 'cs', nameEn: 'Computer and Information Sciences' })
+})
+
+describe('a standard set on several subjects taken together', () => {
+  beforeAll(async () => {
+    await sql`insert into admission_requirement (program_id, year, pathway, system_code, requirement, source_id, source_url, fetched_at) values
+      (201, 2027, 'tw_apply', 'tw_gsat',
+       '{"thresholds":{"英文":"均標","國文":null},"multipliers":{"英文":"3"},"combos":[{"label":"國文+英文","threshold":"前標"},{"label":"數學A+自然","multiplier":"5"}]}',
+       3, 'https://www.cac.edu.tw/apply116/system/x/html/116_099012.htm', '2026-12-01 03:00:00+00')`
+  })
+  afterAll(async () => {
+    await sql`delete from admission_requirement where program_id = 201 and year = 2027`
+  })
+
+  test('is passed on with the single-subject standards; a combination with only a multiplier is not a standard', async () => {
+    const p = (await getFitData('TW')).programs.find((x) => x.id === 201)!
+    expect(p.tw!.thresholds).toMatchObject({ year: 2027, values: { 英文: '均標', '國文+英文': '前標' } })
+    expect(Object.keys(p.tw!.thresholds!.values)).toHaveLength(2)
+  })
+
+  test('the fit does not grade a programme whose standard it cannot check', async () => {
+    const d = await getFitData('TW')
+    const p = d.programs.find((x) => x.id === 201)!
+    const inst = d.institutions.find((i) => i.id === p.instId)!
+    const profile: Profile = {
+      ...emptyProfile(),
+      grades: { system: 'tw_gsat', gsat: { 國文: 15, 英文: 15, 數學A: 15, 數學B: 15, 社會: 15, 自然: 15 }, listening: 'A' },
+    }
+    const fit = computeFit(profile, p, inst)
+    expect(fit.tier).toBe('insufficient')
+    expect(fit.reasons.map((r) => r.key)).toContain('unknownSubject')
+  })
 })

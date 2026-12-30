@@ -8,16 +8,15 @@ import { listCasesCached } from '@/lib/data'
 import { parseId } from '@/lib/ids'
 import { CASES_PER_PAGE } from '@/lib/queries/cases'
 import type { CaseResult } from '@/lib/cases/types'
+import { pageMetadata } from '@/lib/seo'
 import CaseCard from '@/components/CaseCard'
 import Pagination from '@/components/Pagination'
 
 export async function generateMetadata({ params }: PageProps<'/[locale]/cases'>): Promise<Metadata> {
   const { locale } = await params
   if (!hasLocale(locale)) notFound()
-  return {
-    title: (await getDictionary(locale)).cases.title,
-    alternates: { languages: { 'zh-Hant-TW': '/zh/cases', en: '/en/cases' } },
-  }
+  const t = (await getDictionary(locale)).cases
+  return pageMetadata({ locale, path: '/cases', title: t.title, description: t.intro })
 }
 
 export default async function CasesPage({ params, searchParams }: PageProps<'/[locale]/cases'>) {
@@ -83,7 +82,7 @@ async function Results({ locale, dict, searchParams }: { locale: Locale; dict: D
   const sp = await searchParams
   const f = parseFilters(sp)
   const t = dict.cases
-  const { rows, total } = await listCasesCached(f.country, f.school, f.program, f.year, f.result, f.page)
+  const { rows, total, page } = await listCasesCached(f.country, f.school, f.program, f.year, f.result, f.page)
   const shareHref = `/${locale}/cases/new${f.school ? `?school=${f.school}` : ''}`
   const field = 'rounded-lg border border-line bg-surface px-2 py-1'
   return (
@@ -141,7 +140,7 @@ async function Results({ locale, dict, searchParams }: { locale: Locale; dict: D
         </ul>
       )}
       <Pagination
-        params={f}
+        params={{ page }}
         total={total}
         pageSize={CASES_PER_PAGE}
         dict={dict}

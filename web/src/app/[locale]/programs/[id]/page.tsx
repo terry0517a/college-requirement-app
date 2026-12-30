@@ -4,12 +4,15 @@ import { notFound } from 'next/navigation'
 import { hasLocale, locales, type Locale } from '@/i18n/config'
 import { getDictionary, type Dictionary } from '@/i18n/dictionaries'
 import { getProgramCached, listProgramIdsForPrerender } from '@/lib/data'
-import { formatEntryYear, listSep } from '@/lib/format'
+import { fillTemplate, formatEntryYear, listSep } from '@/lib/format'
 import { displayName } from '@/lib/names'
 import type { ProgramDetail } from '@/lib/queries/program'
+import { reportHref } from '@/lib/report-link'
+import { pageMetadata } from '@/lib/seo'
 import { isHomePage } from '@/lib/source-names'
 import { safeHttpUrl } from '@/lib/url'
 import { parseId } from '@/lib/ids'
+import Breadcrumbs from '@/components/Breadcrumbs'
 import CaseSection from '@/components/CaseSection'
 import CompareButton from '@/components/CompareButton'
 import FitBadge from '@/components/FitBadge'
@@ -36,10 +39,37 @@ export async function generateMetadata({ params }: PageProps<'/[locale]/programs
   if (id === null) notFound()
   const detail = await getProgramCached(id)
   if (!detail) notFound()
+  const dict = await getDictionary(locale)
+  const names = programNames(detail, locale)
+  return pageMetadata({
+    locale,
+    path: `/programs/${id}`,
+    // Many schools have a department of the same name: the title says which school.
+    title: fillTemplate(dict.program.metaTitle, names),
+    description: description(detail, locale, dict),
+  })
+}
+
+function programNames(detail: ProgramDetail, locale: Locale) {
   return {
-    title: displayName(locale, detail.program.nameZh, detail.program.nameEn),
-    alternates: { languages: { 'zh-Hant-TW': `/zh/programs/${id}`, en: `/en/programs/${id}` } },
+    program: displayName(locale, detail.program.nameZh, detail.program.nameEn),
+    school: displayName(locale, detail.institution.nameZh, detail.institution.nameEn),
   }
+}
+
+/** Names only the blocks that hold data, so a preview never promises what the page cannot show. */
+function description(detail: ProgramDetail, locale: Locale, dict: Dictionary): string {
+  const t = dict.program
+  const names = programNames(detail, locale)
+  if (detail.institution.country === 'US') return fillTemplate(t.metaDescriptionUS, names)
+  const blocks = [
+    detail.twApply.length > 0 && t.blockApply,
+    detail.twSieve.length > 0 && t.blockSieve,
+    detail.twDistribution.length > 0 && t.blockDistribution,
+  ].filter((b): b is string => Boolean(b))
+  if (blocks.length === 0) return fillTemplate(t.metaDescriptionEmpty, names)
+  const list = blocks.join(listSep(locale))
+  return fillTemplate(t.metaDescription, { ...names, blocks: locale === 'en' ? list.toLowerCase() : list })
 }
 
 // notFound() runs here, before any <Suspense>, so bad ids get a real 404.
@@ -78,7 +108,18 @@ function ProgramView({ detail, locale, dict }: { detail: ProgramDetail; locale: 
   return (
     <div className="min-w-0 space-y-12 pt-4">
       <section className="space-y-4">
-        <h1 className="page-title break-words">{name}</h1>
+        <div className="space-y-1">
+          <Breadcrumbs
+            locale={locale}
+            label={dict.nav.breadcrumb}
+            trail={[
+              { name: dict.explore.title, path: '/explore' },
+              { name: schoolName, path: `/schools/${i.id}` },
+              { name, path: `/programs/${p.id}` },
+            ]}
+          />
+          <h1 className="page-title break-words">{name}</h1>
+        </div>
         <p className="break-words">
           <Link href={`/${locale}/schools/${i.id}`} prefetch={false} className="text-brand hover:underline">
             {schoolName}
@@ -191,6 +232,13 @@ function ProgramView({ detail, locale, dict }: { detail: ProgramDetail; locale: 
         {/* US programs are school-level, so they show the school's cases */}
         <CaseSection institutionId={i.id} programId={i.country === 'TW' ? p.id : null} locale={locale} dict={dict} />
       </section>
+
+      <p className="text-sm text-subtle">
+        {dict.report.pageHint}{' '}
+        <Link href={reportHref(locale, `/${locale}/programs/${p.id}`)} prefetch={false} className="text-brand underline">
+          {dict.nav.report}
+        </Link>
+      </p>
     </div>
   )
 }

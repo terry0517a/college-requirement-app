@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation'
 import { hasLocale } from '@/i18n/config'
 import { getDictionary } from '@/i18n/dictionaries'
 import { getFields } from '@/lib/data'
+import { pageMetadata } from '@/lib/seo'
 import ResultsView from '@/components/ResultsView'
 
 /** CAC's programme rules for the 116 admission year (entry 2027), the newest ones published. */
@@ -11,11 +12,8 @@ const RULES_URL = 'https://www.cac.edu.tw/apply116/query.php'
 export async function generateMetadata({ params }: PageProps<'/[locale]/results'>): Promise<Metadata> {
   const { locale } = await params
   if (!hasLocale(locale)) notFound()
-  return {
-    title: (await getDictionary(locale)).results.title,
-    alternates: { languages: { 'zh-Hant-TW': '/zh/results', en: '/en/results' } },
-    robots: { index: false, follow: true },
-  }
+  const dict = await getDictionary(locale)
+  return pageMetadata({ locale, path: '/results', title: dict.results.title, description: dict.home.featFitDesc, index: false })
 }
 
 export default async function ResultsPage({ params }: PageProps<'/[locale]/results'>) {

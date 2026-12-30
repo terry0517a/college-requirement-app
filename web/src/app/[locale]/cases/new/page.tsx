@@ -7,15 +7,13 @@ import { getDictionary } from '@/i18n/dictionaries'
 import CaseForm from '@/components/CaseForm'
 import { submissionsAvailable } from '@/lib/cases/submit'
 import type { Locale } from '@/i18n/config'
+import { pageMetadata } from '@/lib/seo'
 
 export async function generateMetadata({ params }: PageProps<'/[locale]/cases/new'>): Promise<Metadata> {
   const { locale } = await params
   if (!hasLocale(locale)) notFound()
-  return {
-    title: (await getDictionary(locale)).caseForm.title,
-    alternates: { languages: { 'zh-Hant-TW': '/zh/cases/new', en: '/en/cases/new' } },
-    robots: { index: false, follow: true },
-  }
+  const t = (await getDictionary(locale)).caseForm
+  return pageMetadata({ locale, path: '/cases/new', title: t.title, description: t.intro, index: false })
 }
 
 // Only the form-or-notice part is decided at request time (env is not known at build

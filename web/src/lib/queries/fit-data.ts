@@ -2,6 +2,7 @@ import 'server-only'
 import { sql } from '@/db/client'
 import type { SieveStep, TwApplyRequirement } from '@/db/types'
 import type { FitData, FitInstitution, FitProgram, Prov } from '@/lib/fit/types'
+import { thresholdEntries } from '@/lib/tw-terms'
 import { toNum } from './program'
 
 const iso = (d: Date | string) => new Date(d).toISOString()
@@ -94,8 +95,9 @@ export async function getFitData(country: 'TW' | 'US'): Promise<FitData> {
       where r.pathway = 'tw_apply'
       order by r.program_id, r.year desc, r.fetched_at desc, r.id desc`
     for (const r of reqs) {
-      const values: Record<string, string> = {}
-      for (const [k, v] of Object.entries(r.requirement.thresholds ?? {})) if (v !== null && v !== undefined && v !== '') values[k] = v as string
+      // A standard set on several subjects together comes along under its own label: the fit
+      // cannot check it, and must say so instead of grading as if it were not there.
+      const values: Record<string, string> = Object.fromEntries(thresholdEntries(r.requirement))
       if (Object.keys(values).length) thrMap.set(r.program_id, { year: r.year, values, source: prov(r) })
     }
   }

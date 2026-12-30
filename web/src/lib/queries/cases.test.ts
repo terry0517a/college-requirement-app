@@ -92,9 +92,18 @@ test('countCasesForPrograms returns 0 for programs without cases', async () => {
   expect(await countCasesForPrograms([])).toEqual({})
 })
 
-test('page beyond the end returns no rows but the right total', async () => {
+test('a page past the end is the last page, and says which page that is', async () => {
   expect(CASES_PER_PAGE).toBe(20)
-  expect(await listCases({ ...all, page: 99 })).toEqual({ rows: [], total: 2 })
+  const first = await listCases(all)
+  expect(first.page).toBe(1)
+  const past = await listCases({ ...all, page: 99 })
+  expect(past.total).toBe(2)
+  expect(past.page).toBe(1)
+  expect(past.rows.map((c) => c.id)).toEqual(first.rows.map((c) => c.id))
+})
+
+test('no cases at all: page 1, nothing to show', async () => {
+  expect(await listCases({ ...all, year: 1999, page: 7 })).toEqual({ rows: [], total: 0, page: 1 })
 })
 
 test('getCase returns a published case, null for unknown ids', async () => {

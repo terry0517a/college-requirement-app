@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { pageMetadata, siteMetadata } from './seo'
+import { breadcrumbJsonLd, pageMetadata, siteMetadata } from './seo'
 import { SITE_URL } from './site-url'
 
 const base = { locale: 'zh', path: '/schools/1', title: '國立臺灣大學', description: '台大的錄取標準' } as const
@@ -70,4 +70,22 @@ test('site defaults have a description and an image but no canonical that childr
   // Left out so that a page which only sets `title` gets its own og:title.
   expect(m.openGraph).not.toHaveProperty('title')
   expect(m.alternates).toBeUndefined()
+})
+
+test('breadcrumb data lists every level in order, each with its full address in the page language', () => {
+  expect(
+    breadcrumbJsonLd('en', [
+      { name: 'Explore schools', path: '/explore' },
+      { name: 'Stanford University', path: '/schools/10' },
+      { name: 'Engineering', path: '/programs/1003' },
+    ]),
+  ).toEqual({
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: [
+      { '@type': 'ListItem', position: 1, name: 'Explore schools', item: `${SITE_URL}/en/explore` },
+      { '@type': 'ListItem', position: 2, name: 'Stanford University', item: `${SITE_URL}/en/schools/10` },
+      { '@type': 'ListItem', position: 3, name: 'Engineering', item: `${SITE_URL}/en/programs/1003` },
+    ],
+  })
 })

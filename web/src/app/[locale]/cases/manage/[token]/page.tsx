@@ -5,6 +5,7 @@ import { getDictionary } from '@/i18n/dictionaries'
 import { getOwnCase } from '@/lib/cases/manage'
 import { formatDate } from '@/lib/format'
 import { displayName } from '@/lib/names'
+import { pageMetadata } from '@/lib/seo'
 import { deleteOwnCaseAction } from '../../actions'
 import DeleteCase from './DeleteCase'
 
@@ -13,10 +14,9 @@ import DeleteCase from './DeleteCase'
 export async function generateMetadata({ params }: PageProps<'/[locale]/cases/manage/[token]'>): Promise<Metadata> {
   const { locale } = await params
   if (!hasLocale(locale)) notFound()
-  return {
-    title: (await getDictionary(locale)).caseForm.manage.title,
-    robots: { index: false, follow: true },
-  }
+  const t = (await getDictionary(locale)).caseForm.manage
+  // path null: the address holds the secret that can delete the case, so the head never repeats it.
+  return pageMetadata({ locale, path: null, title: t.title, description: t.intro, index: false })
 }
 
 // Request-time and blocking on purpose: the lookup is never cached (a cached render would

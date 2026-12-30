@@ -117,6 +117,10 @@ test('submit a case without logging in → success screen with a manage link →
     expect(res?.status()).toBe(200)
     expect(res?.headers()['referrer-policy']).toBe('no-referrer')
     await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/)
+    // The address holds the secret that can delete the case: the head must not repeat it.
+    await expect(page).toHaveTitle('管理我的案例 | 大學資訊整合')
+    await expect(page.locator('link[rel="canonical"], link[rel="alternate"][hreflang], meta[property="og:url"]')).toHaveCount(0)
+    expect(await page.locator('head').innerHTML()).not.toContain(new URL(page.url()).pathname.split('/').pop()!)
     await expect(page.locator('main')).toContainText('國立臺灣大學')
     await expect(page.locator('main')).toContainText('資訊工程學系')
     await expect(page.locator('main')).toContainText('待審核')
@@ -168,6 +172,9 @@ test('deleting with a link that was just used lands on not found, without errors
 })
 
 test('text case: not public until an admin approves it, then public at once', async ({ page, browser }) => {
+  // A form, an admin login, two decisions and nine requests to check them: about 9 s alone,
+  // more than the 30 s limit when every other spec runs beside it on a busy machine.
+  test.slow()
   let link: string | null = null
   const admin = await (await browser.newContext()).newPage()
   try {
@@ -288,9 +295,12 @@ test.describe('public case list and detail', () => {
     const res = await page.goto('/zh/cases?page=99999999999&school=abc&year=-1&result=nope')
     expect(res?.status()).toBe(200)
     await expect(page.locator('a[href="/zh/cases/9001"]')).toBeVisible()
+    // A page past the end shows the last page, not "no cases" under a count that says there are some.
     const huge = await page.goto('/zh/cases?page=9999999')
     expect(huge?.status()).toBe(200)
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('申請案例')
+    await expect(page.locator('a[href="/zh/cases/9001"]')).toBeVisible()
+    await expect(page.getByText('還沒有符合的案例')).toHaveCount(0)
   })
 
   test('?deleted=1 shows the deleted notice; the share button carries the school filter', async ({ page }) => {

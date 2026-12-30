@@ -94,3 +94,23 @@ export function pageMetadata({ locale, path, title, description, index = true }:
     ...(!index && { robots: { index: false, follow: true } }),
   }
 }
+
+export type Crumb = {
+  name: string
+  /** Path below the locale, as for pageMetadata: '/explore', '/schools/12'. */
+  path: string
+}
+
+/** schema.org BreadcrumbList. The trail starts at the top and ends with the current page. */
+export function breadcrumbJsonLd(locale: Locale, trail: Crumb[]) {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: trail.map((c, i) => ({
+      '@type': 'ListItem',
+      position: i + 1,
+      name: c.name,
+      item: `${SITE_URL}/${locale}${cleanPath(c.path)}`,
+    })),
+  }
+}

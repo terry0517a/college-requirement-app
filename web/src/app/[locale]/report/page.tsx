@@ -6,15 +6,14 @@ import { hasLocale, type Locale } from '@/i18n/config'
 import { getDictionary } from '@/i18n/dictionaries'
 import { cleanReportPath } from '@/lib/cases/report-input'
 import { submissionsAvailable } from '@/lib/cases/submit'
+import { pageMetadata } from '@/lib/seo'
 import ReportForm from './ReportForm'
 
 export async function generateMetadata({ params }: PageProps<'/[locale]/report'>): Promise<Metadata> {
   const { locale } = await params
   if (!hasLocale(locale)) notFound()
-  return {
-    title: (await getDictionary(locale)).report.title,
-    robots: { index: false, follow: true },
-  }
+  const t = (await getDictionary(locale)).report
+  return pageMetadata({ locale, path: '/report', title: t.title, description: t.intro, index: false })
 }
 
 type SearchParams = PageProps<'/[locale]/report'>['searchParams']

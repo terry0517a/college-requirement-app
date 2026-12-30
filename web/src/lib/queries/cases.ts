@@ -79,22 +79,24 @@ function toCase(r: Row): PublicCase {
 }
 
 /** Newest first. */
-export async function listCases(f: CaseFilter): Promise<{ rows: PublicCase[]; total: number }> {
+/** A page past the end is answered with the last page; `page` is the page the rows belong to. */
+export async function listCases(f: CaseFilter): Promise<{ rows: PublicCase[]; total: number; page: number }> {
   const where = sql`
     where (${f.country}::text is null or i.country_code = ${f.country})
       and (${f.institutionId}::int is null or c.institution_id = ${f.institutionId})
       and (${f.programId}::int is null or c.program_id = ${f.programId})
       and (${f.year}::int is null or c.apply_year = ${f.year})
       and (${f.result}::text is null or c.result = ${f.result})`
-  const page = Math.max(1, Math.floor(f.page) || 1)
   const [{ n }] = await sql<{ n: number }[]>`
     select count(*)::int as n
     from case_public c join institution i on i.id = c.institution_id ${where}`
+  const last = Math.max(1, Math.ceil(n / CASES_PER_PAGE))
+  const page = Math.min(last, Math.max(1, Math.floor(f.page) || 1))
   const rows = await sql<Row[]>`
     ${select} ${where}
     order by c.created_at desc, c.id desc
     limit ${CASES_PER_PAGE} offset ${(page - 1) * CASES_PER_PAGE}`
-  return { rows: rows.map(toCase), total: n }
+  return { rows: rows.map(toCase), total: n, page }
 }
 
 export async function getCase(id: number): Promise<PublicCase | null> {

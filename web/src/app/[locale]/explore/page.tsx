@@ -6,6 +6,7 @@ import { getDictionary, type Dictionary } from '@/i18n/dictionaries'
 import { hasIgnoredUsFilters, parseExploreParams, toQueryString, type ExploreParams } from '@/lib/explore-params'
 import { planSearch } from '@/lib/search/parse'
 import { getFields, searchInstitutionsCached } from '@/lib/data'
+import { pageMetadata } from '@/lib/seo'
 import ExploreFilters from '@/components/ExploreFilters'
 import ExploreEmpty, { NO_FILTERS, WITHOUT, type EmptyReason, type FilterKey } from '@/components/ExploreEmpty'
 import InstitutionCard from '@/components/InstitutionCard'
@@ -14,10 +15,9 @@ import Pagination from '@/components/Pagination'
 export async function generateMetadata({ params }: PageProps<'/[locale]/explore'>): Promise<Metadata> {
   const { locale } = await params
   if (!hasLocale(locale)) notFound()
-  return {
-    title: (await getDictionary(locale)).explore.title,
-    alternates: { languages: { 'zh-Hant-TW': '/zh/explore', en: '/en/explore' } },
-  }
+  const t = (await getDictionary(locale)).explore
+  // The bare path: every combination of filters and every page of results is this one page.
+  return pageMetadata({ locale, path: '/explore', title: t.title, description: t.metaDescription })
 }
 
 export default async function ExplorePage({ params, searchParams }: PageProps<'/[locale]/explore'>) {

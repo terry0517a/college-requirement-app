@@ -3,11 +3,15 @@ import { notFound } from 'next/navigation'
 import { hasLocale, locales, type Locale } from '@/i18n/config'
 import { getDictionary, type Dictionary } from '@/i18n/dictionaries'
 import { getSchoolCached, listSchoolIdsForPrerender } from '@/lib/data'
-import { formatMoney, formatPercent, listSep } from '@/lib/format'
+import { fillTemplate, formatMoney, formatPercent, listSep } from '@/lib/format'
+import { reportHref } from '@/lib/report-link'
+import { pageMetadata } from '@/lib/seo'
 import { safeHttpUrl } from '@/lib/url'
 import { displayName } from '@/lib/names'
 import { parseId } from '@/lib/ids'
 import type { SchoolDetail } from '@/lib/queries/school'
+import Link from 'next/link'
+import Breadcrumbs from '@/components/Breadcrumbs'
 import CaseSection from '@/components/CaseSection'
 import CompareButton from '@/components/CompareButton'
 import FitSummary, { FitBudgetNote } from '@/components/FitSummary'
@@ -31,10 +35,14 @@ export async function generateMetadata({ params }: PageProps<'/[locale]/schools/
   const school = await getSchoolCached(id)
   if (!school) notFound()
   const i = school.institution
-  return {
-    title: displayName(locale, i.nameZh, i.nameEn),
-    alternates: { languages: { 'zh-Hant-TW': `/zh/schools/${id}`, en: `/en/schools/${id}` } },
-  }
+  const t = (await getDictionary(locale)).school
+  const name = displayName(locale, i.nameZh, i.nameEn)
+  return pageMetadata({
+    locale,
+    path: `/schools/${id}`,
+    title: name,
+    description: fillTemplate(i.country === 'TW' ? t.metaDescriptionTW : t.metaDescriptionUS, { name }),
+  })
 }
 
 // notFound() runs here, before any <Suspense>, so bad ids get a real 404.
@@ -87,6 +95,14 @@ function SchoolView({ school, locale, dict }: { school: SchoolDetail; locale: Lo
       <SchoolToc items={toc} label={t.toc} />
       <div className="min-w-0 flex-1 space-y-12 pt-4 lg:pt-0">
         <section id="summary" className="scroll-mt-16 space-y-4">
+          <Breadcrumbs
+            locale={locale}
+            label={dict.nav.breadcrumb}
+            trail={[
+              { name: dict.explore.title, path: '/explore' },
+              { name, path: `/schools/${i.id}` },
+            ]}
+          />
           <p className="kicker">
             {[i.country === 'TW' ? dict.explore.countryTW : dict.explore.countryUS, i.control ? dict.explore[i.control] : null].filter(Boolean).join('・')}
           </p>
@@ -278,6 +294,12 @@ function SchoolView({ school, locale, dict }: { school: SchoolDetail; locale: Lo
               </li>
             ))}
           </ul>
+          <p className="text-sm text-subtle">
+            {dict.report.pageHint}{' '}
+            <Link href={reportHref(locale, `/${locale}/schools/${i.id}`)} prefetch={false} className="text-brand underline">
+              {dict.nav.report}
+            </Link>
+          </p>
         </section>
       </div>
     </div>

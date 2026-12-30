@@ -9,6 +9,7 @@ import { displayName } from '@/lib/names'
 import { parseId } from '@/lib/ids'
 import { AST_SUBJECTS } from '@/lib/cases/types'
 import type { PublicCase } from '@/lib/queries/cases'
+import { pageMetadata } from '@/lib/seo'
 import { caseResultLabel, caseYearLabel } from '@/components/CaseCard'
 
 export async function generateStaticParams() {
@@ -35,10 +36,15 @@ export async function generateMetadata({ params }: PageProps<'/[locale]/cases/[i
   if (id === null) notFound()
   const c = await getCaseCached(id)
   if (!c) notFound()
-  return {
-    title: title(c, locale, await getDictionary(locale)),
-    alternates: { languages: { 'zh-Hant-TW': `/zh/cases/${id}`, en: `/en/cases/${id}` } },
-  }
+  const dict = await getDictionary(locale)
+  const name = title(c, locale, dict)
+  return pageMetadata({
+    locale,
+    path: `/cases/${id}`,
+    title: name,
+    // Never the visitor's own words: a preview is copied and kept by other sites after a case is taken down.
+    description: fillTemplate(dict.cases.metaDescription, { title: name, notice: dict.cases.notice }),
+  })
 }
 
 // notFound() runs here, before any <Suspense>, so bad or taken-down ids get a real 404.
