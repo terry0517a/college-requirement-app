@@ -40,7 +40,7 @@ for (const path of ['/zh/schools/3', '/zh/schools/abc', '/zh/programs/0']) {
 test('unmatched URL under a locale gets the branded 404', async ({ page }) => {
   const res = await page.goto('/zh/no-such-page')
   expect(res?.status()).toBe(404)
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('找不到頁面 / Page not found')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('找不到頁面')
 })
 
 test('about page covers sources, schedule, disclaimer and privacy', async ({ page }) => {
@@ -76,6 +76,11 @@ test('sitemap and robots', async ({ request }) => {
   expect(xml).not.toContain('/schools/12<')
   expect(xml).toContain('/zh/programs/101<')
   expect(xml).not.toContain('/programs/1002<')
+  // Only placement data, nothing from CAC: still a page people look for.
+  expect(xml).toContain('/zh/programs/102<')
+  expect(xml).toMatch(/<lastmod>\d{4}-\d{2}-\d{2}T/)
+  expect(xml).toContain('hreflang="x-default"')
+  expect(xml).not.toMatch(/\/(compare|profile|results|report|cases\/new|cases\/manage)</)
   const robots = await (await request.get('/robots.txt')).text()
   expect(robots).toMatch(/Allow: \//)
   expect(robots).toMatch(/Sitemap: .*\/sitemap\.xml/)

@@ -1,14 +1,18 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
-import { hasLocale } from '@/i18n/config'
+import { hasLocale, htmlLang } from '@/i18n/config'
 import { getDictionary } from '@/i18n/dictionaries'
+import SearchForm from '@/components/SearchForm'
 import { getFields } from '@/lib/data'
+import { pageMetadata } from '@/lib/seo'
+import { SITE_URL } from '@/lib/site-url'
 
 export async function generateMetadata({ params }: PageProps<'/[locale]'>): Promise<Metadata> {
   const { locale } = await params
   if (!hasLocale(locale)) notFound()
-  return { alternates: { languages: { 'zh-Hant-TW': '/zh', en: '/en' } } }
+  const { home, site } = await getDictionary(locale)
+  return pageMetadata({ locale, path: '', title: home.metaTitle, description: site.description })
 }
 
 export default async function HomePage({ params }: PageProps<'/[locale]'>) {
@@ -28,28 +32,36 @@ export default async function HomePage({ params }: PageProps<'/[locale]'>) {
     { href: `/${locale}/cases`, title: dict.home.featCasesTitle, desc: dict.home.featCasesDesc },
   ]
   const regionDesc = { tw: dict.home.regionTwDesc, us: dict.home.regionUsDesc, all: dict.home.regionAllDesc }
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'WebSite',
+    name: dict.site.name,
+    description: dict.site.description,
+    url: `${SITE_URL}/${locale}`,
+    inLanguage: htmlLang[locale],
+    potentialAction: {
+      '@type': 'SearchAction',
+      target: { '@type': 'EntryPoint', urlTemplate: `${SITE_URL}/${locale}/explore?q={search_term_string}` },
+      'query-input': 'required name=search_term_string',
+    },
+  }
   return (
     <div className="space-y-14">
-      <section className="grid gap-x-12 gap-y-10 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:pt-6">
+      {/* Our own strings only; "<" is escaped so that no text could ever close the script tag. */}
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c') }}
+      />
+      {/* grid-cols-1 is minmax(0, 1fr): without it large text widens the column past the screen. */}
+      <section className="grid grid-cols-1 gap-x-12 gap-y-10 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:pt-6">
         <div>
           <p className="kicker">{dict.home.eyebrow}</p>
-          <h1 className="mt-5 text-[1.75rem] leading-[1.35] font-semibold sm:text-[2.5rem] sm:leading-[1.3] sm:[word-break:keep-all]">
+          <h1 className="mt-5 text-[1.75rem] leading-[1.35] font-semibold sm:text-[2.5rem] sm:leading-[1.3] wrap-anywhere sm:[word-break:keep-all]">
             {dict.home.headlineLead}
             <span className="marker">{dict.home.headlineMark}</span>
           </h1>
           <p className="mt-5 max-w-xl leading-relaxed text-subtle">{dict.site.tagline}</p>
-          <form action={`/${locale}/explore`} method="get" className="mt-10 flex max-w-lg gap-2">
-            <input
-              type="search"
-              name="q"
-              placeholder={dict.home.searchPlaceholder}
-              aria-label={dict.home.searchPlaceholder}
-              className="min-w-0 flex-1 rounded-lg border border-line px-3.5 py-2 placeholder:text-subtle"
-            />
-            <button type="submit" className="btn-primary">
-              {dict.home.searchButton}
-            </button>
-          </form>
+          <SearchForm locale={locale} dict={dict} className="mt-10" />
           <p className="mt-8 text-sm">
             <Link
               href={`/${locale}/profile`}

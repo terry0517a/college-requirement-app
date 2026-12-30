@@ -1,0 +1,73 @@
+// @vitest-environment node
+import { pageMetadata, siteMetadata } from './seo'
+import { SITE_URL } from './site-url'
+
+const base = { locale: 'zh', path: '/schools/1', title: '國立臺灣大學', description: '台大的錄取標準' } as const
+
+test('title carries the site name, whatever segment it is used in', () => {
+  expect(pageMetadata(base).title).toEqual({ absolute: '國立臺灣大學 | 大學資訊整合' })
+  expect(pageMetadata({ ...base, locale: 'en', title: 'NTU' }).title).toEqual({ absolute: 'NTU | University Finder' })
+})
+
+test('canonical is the page in its own language; alternates are always the full set', () => {
+  for (const locale of ['zh', 'en'] as const) {
+    expect(pageMetadata({ ...base, locale }).alternates).toEqual({
+      canonical: `${SITE_URL}/${locale}/schools/1`,
+      languages: {
+        'zh-Hant-TW': `${SITE_URL}/zh/schools/1`,
+        en: `${SITE_URL}/en/schools/1`,
+        'x-default': `${SITE_URL}/zh/schools/1`,
+      },
+    })
+  }
+})
+
+test('path is forgiving: home, trailing slash, locale prefix, query and hash all lead to one address', () => {
+  const canonical = (path: string) => pageMetadata({ ...base, path }).alternates?.canonical
+  expect(canonical('')).toBe(`${SITE_URL}/zh`)
+  expect(canonical('/')).toBe(`${SITE_URL}/zh`)
+  expect(canonical('about/')).toBe(`${SITE_URL}/zh/about`)
+  expect(canonical('/en/about')).toBe(`${SITE_URL}/zh/about`)
+  expect(canonical('/zh')).toBe(`${SITE_URL}/zh`)
+  expect(canonical('/explore?q=a#top')).toBe(`${SITE_URL}/zh/explore`)
+  // only a whole segment counts as a locale prefix
+  expect(canonical('/english')).toBe(`${SITE_URL}/zh/english`)
+})
+
+test('Open Graph and Twitter fields match the page and keep the site-wide ones', () => {
+  const m = pageMetadata({ ...base, locale: 'en', title: 'NTU', description: 'Standards at NTU' })
+  expect(m.description).toBe('Standards at NTU')
+  expect(m.openGraph).toMatchObject({
+    type: 'website',
+    siteName: 'University Finder',
+    locale: 'en_US',
+    alternateLocale: ['zh_TW'],
+    title: 'NTU',
+    description: 'Standards at NTU',
+    url: `${SITE_URL}/en/schools/1`,
+    images: [{ url: `${SITE_URL}/opengraph-image.png`, width: 1200, height: 630 }],
+  })
+  expect(m.twitter).toMatchObject({ card: 'summary_large_image', title: 'NTU', description: 'Standards at NTU' })
+})
+
+test('pages are indexable unless index is false', () => {
+  expect(pageMetadata(base).robots).toBeUndefined()
+  expect(pageMetadata({ ...base, index: false }).robots).toEqual({ index: false, follow: true })
+})
+
+test('path null (the 404 page): no address is claimed', () => {
+  const m = pageMetadata({ ...base, path: null })
+  expect(m.alternates).toBeUndefined()
+  expect(m.openGraph).not.toHaveProperty('url')
+})
+
+test('site defaults have a description and an image but no canonical that children would inherit', () => {
+  const m = siteMetadata('zh')
+  expect(m.title).toEqual({ default: '大學資訊整合', template: '%s | 大學資訊整合' })
+  expect(m.description).toBeTruthy()
+  expect(m.openGraph).toMatchObject({ siteName: '大學資訊整合', locale: 'zh_TW', type: 'website' })
+  expect(m.openGraph).toHaveProperty('images')
+  // Left out so that a page which only sets `title` gets its own og:title.
+  expect(m.openGraph).not.toHaveProperty('title')
+  expect(m.alternates).toBeUndefined()
+})

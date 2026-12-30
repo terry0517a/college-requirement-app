@@ -61,7 +61,6 @@
   }
   :where(input:not([type='checkbox']):not([type='radio']), select, textarea):focus {
     border-color: var(--color-fg);
-    outline: none;
   }
 
   :where(input[type='checkbox'], input[type='radio']) {
