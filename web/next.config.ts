@@ -1,11 +1,13 @@
 import type { NextConfig } from "next";
+import { BASE_CSP } from "./src/lib/server/csp";
 
-// Applied to every response. No script-src/style-src CSP yet: Next.js inlines
-// scripts, so a strict policy needs nonces. These directives are safe without them.
+// Applied to every response. No script-src here: Next.js inlines scripts, so a strict policy
+// needs a nonce per request, which prerendered public pages cannot have. src/proxy.ts adds
+// one for /admin. These directives are safe without it.
 const securityHeaders = [
   {
     key: 'Content-Security-Policy',
-    value: "frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'",
+    value: BASE_CSP,
   },
   { key: 'X-Frame-Options', value: 'DENY' },
   { key: 'X-Content-Type-Options', value: 'nosniff' },

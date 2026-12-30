@@ -4,7 +4,8 @@ import { getWriteSql } from '@/db/write-client'
 import { getDictionary } from '@/i18n/dictionaries'
 import { caseSummary } from '@/lib/cases/admin'
 import { taipeiDay } from '@/lib/server/taipei-time'
-import { getUsageStats } from '@/lib/usage/stats'
+import { countingNotes } from '@/lib/usage/notes'
+import { averageDailyVisitors, getUsageStats } from '@/lib/usage/stats'
 import AdminShell from '../../AdminShell'
 
 const n = (v: number) => v.toLocaleString('en-US')
@@ -15,7 +16,9 @@ async function Summary() {
   if (!sql) return <p>尚未設定 DATABASE_WRITE_URL，無法顯示統計。</p>
   const now = new Date()
   const [s, cs, dict] = await Promise.all([getUsageStats(sql, now), caseSummary(sql, now), getDictionary('zh')])
+  const avg = averageDailyVisitors(s)
   const items: [string, number][] = [
+    ...(avg ? [[`平均每日不重複訪客（最近 ${avg.days} 個完整日）`, avg.average] as [string, number]] : []),
     ['累計不重複訪客（瀏覽器＋網路組合）', s.lifetime.visitors],
     ['累計造訪人次', s.lifetime.visits],
     ['累計瀏覽次數', s.lifetime.views],
@@ -35,13 +38,9 @@ async function Summary() {
           </div>
         ))}
       </dl>
-      <div className="space-y-1 text-sm">
-        <p>造訪人次：每天的不重複訪客加總；瀏覽次數：頁面載入的總和。</p>
-        <p>
-          累計不重複訪客（瀏覽器＋網路組合）：同一個人換了網路或換了瀏覽器會再算一次，所以通常高於實際人數；共用同一網路且瀏覽器種類相同的人只算一次。建議引用累計造訪人次與每日不重複訪客。
-        </p>
-        <p>不存 IP、不使用 cookie；日界以台北時間為準，機器人不計入。</p>
-      </div>
+      <ul className="list-disc space-y-1 pl-5 text-sm">
+        {countingNotes('zh', s.refusedSince).map((t) => <li key={t}>{t}</li>)}
+      </ul>
       <p className="print:hidden">
         <Link href="/admin/usage" className="text-sm underline">回到使用統計</Link>
       </p>

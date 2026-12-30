@@ -1,12 +1,13 @@
 import { getWriteSql } from '@/db/write-client'
-import { getUsageStats, usageCsv, type UsageStats } from './stats'
+import { countingNotes } from './notes'
+import { averageDailyVisitors, getUsageStats, usageCsv, type UsageStats } from './stats'
 
 const sql = getWriteSql()!
 const now = new Date('2026-12-01T04:00:00Z')
 const H = (c: string) => c.repeat(64)
 
 async function clean() {
-  for (const t of ['visit_day', 'visit_month', 'visitor_seen', 'usage_daily', 'usage_monthly']) {
+  for (const t of ['visit_day', 'visit_month', 'visitor_seen', 'usage_daily', 'usage_monthly', 'visit_refused_daily', 'usage_rollup_run']) {
     await sql.unsafe(`delete from ${t}`)
   }
 }
@@ -122,25 +123,75 @@ test('01:00 in Taipei is already the next day and month', async () => {
   expect(s.monthly.at(-1)).toEqual({ month: '2026-12', visitors: 2, views: 5 })
 })
 
-test('csv starts with a BOM and has the four sections', () => {
+test('refused visits per day and reason, newest first, with the day recording began', async () => {
+  await sql`insert into usage_rollup_run (day, ran_at) values ('2026-11-30', now())`
+  await sql`insert into visit_refused_daily (day, reason, count) values
+    ('2026-11-30', 'view_cap', 4), ('2026-12-01', 'new_visitor_cap', 7),
+    ('2026-12-01', 'view_cap', 2), ('2026-12-01', 'network_view_cap', 1)`
+  const s = await getUsageStats(sql, now)
+  expect(s.refusedSince).toBe('2026-11-30')
+  expect(s.refused).toEqual([
+    { day: '2026-12-01', newVisitor: 7, views: 2, networkViews: 1, total: 10 },
+    { day: '2026-11-30', newVisitor: 0, views: 4, networkViews: 0, total: 4 },
+  ])
+  // Refused visits are reported beside the totals, never inside them.
+  expect(s.lifetime).toEqual({ visitors: 3, visits: 5, views: 13, countries: 2 })
+})
+
+test('no refusals: an empty list, not a missing one', async () => {
+  const s = await getUsageStats(sql, now)
+  expect(s.refused).toEqual([])
+  expect(s.refusedSince).toBe('2026-12-01') // the page itself ran the first rollup
+})
+
+test('csv starts with a BOM and has its six sections', () => {
   const s = {
     since: '2026-11-29',
     lifetime: { visitors: 3, visits: 5, views: 13, countries: 2 },
     allDaily: [{ day: '2026-11-29', visitors: 1, views: 2 }],
     monthly: [{ month: '2026-11', visitors: 2, views: 8 }],
     countries: [{ country: 'TW', visitors: 2 }, { country: null, visitors: 1 }],
+    refusedSince: '2026-11-29',
+    refused: [{ day: '2026-11-29', newVisitor: 5, views: 6, networkViews: 7, total: 18 }],
   } as UsageStats
   const csv = usageCsv(s, { submittedEver: 12, published: 7 })
   expect(csv.startsWith('\uFEFF')).toBe(true)
   const lines = csv.slice(1).split('\n')
-  for (const h of ['summary', 'daily', 'monthly', 'countries']) expect(lines).toContain(h)
+  for (const h of ['summary', 'notes', 'daily', 'not_counted', 'monthly', 'countries']) expect(lines).toContain(h)
   expect(lines).toContain('day,visitors,views')
   expect(lines).toContain('2026-11-29,1,2')
   expect(lines).toContain('since,2026-11-29')
+  expect(lines).toContain('not_counted_recorded_since,2026-11-29')
+  expect(lines).toContain('day,new_visitor_cap,view_cap,network_view_cap,total')
+  expect(lines).toContain('2026-11-29,5,6,7,18')
   expect(lines).toContain('2026-11,2,8')
   expect(lines).toContain('TW,2')
   expect(lines).toContain(',1')
   expect(lines).toContain('cases_submitted,12')
   expect(lines).toContain('cases_published,7')
   expect(usageCsv(s, null).split('\n')).not.toContain('cases_submitted,12')
+})
+
+test('the csv explains how it counts, in Chinese and English, with the limits in force', () => {
+  const s = {
+    since: null,
+    lifetime: { visitors: 0, visits: 0, views: 0, countries: 0 },
+    allDaily: [], monthly: [], countries: [], refused: [], refusedSince: '2026-12-31',
+  } as unknown as UsageStats
+  const csv = usageCsv(s, null)
+  for (const t of ['30', '40', '1,500', '500', '2026-12-31']) {
+    expect(countingNotes('zh', '2026-12-31').join('')).toContain(t)
+    expect(countingNotes('en', '2026-12-31').join('')).toContain(t)
+  }
+  expect(csv).toContain('建議引用「每日不重複訪客」')
+  expect(csv).toContain('quote daily visitors')
+  expect(csv).toContain('無法完全防止灌水或漏算')
+  expect(csv).toContain('cannot fully prevent inflation or undercounting')
+})
+
+test('average daily visitors covers finished days since counting began, at most 29', async () => {
+  // 11/29: 1, 11/30: 2; today (12/01) is not over yet.
+  expect(averageDailyVisitors(await getUsageStats(sql, now))).toEqual({ days: 2, average: 1.5 })
+  await clean()
+  expect(averageDailyVisitors(await getUsageStats(sql, now))).toBeNull()
 })

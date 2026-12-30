@@ -2,6 +2,8 @@ import Link from 'next/link'
 import { connection } from 'next/server'
 import { getWriteSql } from '@/db/write-client'
 import { caseSummary } from '@/lib/cases/admin'
+import { loginFailuresLastDay } from '@/lib/admin/login-failures'
+import { countingNotes } from '@/lib/usage/notes'
 import { getUsageStats, type UsageStats } from '@/lib/usage/stats'
 import AdminShell from '../AdminShell'
 
@@ -9,6 +11,10 @@ const n = (v: number) => v.toLocaleString('en-US')
 const h2 = 'mb-2 mt-8 text-lg font-semibold'
 const th = 'border-b border-line px-2 py-1 text-left font-medium'
 const td = 'border-b border-line px-2 py-1 tabular-nums'
+
+const taipeiTime = new Intl.DateTimeFormat('zh-TW', {
+  timeZone: 'Asia/Taipei', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+})
 
 const PAGE_TYPE: Record<string, string> = {
   home: '首頁',
@@ -61,7 +67,7 @@ function Table({ head, rows }: { head: string[]; rows: (string | number)[][] }) 
       <tbody>
         {rows.map((r) => (
           <tr key={String(r[0])}>
-            {r.map((c, i) => <td key={i} className={td}>{typeof c === 'number' ? n(c) : c}</td>)}
+            {r.map((c, i) => <td key={i} className={i === 0 ? `${td} whitespace-nowrap` : td}>{typeof c === 'number' ? n(c) : c}</td>)}
           </tr>
         ))}
       </tbody>
@@ -74,7 +80,12 @@ async function Stats() {
   const sql = getWriteSql()
   if (!sql) return <p>尚未設定 DATABASE_WRITE_URL，無法顯示統計。</p>
   const now = new Date()
-  const [s, cs] = await Promise.all([getUsageStats(sql, now), caseSummary(sql, now)])
+  const [s, cs, logins] = await Promise.all([
+    getUsageStats(sql, now),
+    caseSummary(sql, now),
+    loginFailuresLastDay(sql, now),
+  ])
+  const refused = s.refused.filter((r) => r.day >= s.daily[0].day)
   return (
     <>
       <p className="mb-4 text-sm text-subtle">{s.since ? `自 ${s.since} 起統計` : '尚無統計資料'}</p>
@@ -118,6 +129,20 @@ async function Stats() {
         />
       </details>
 
+      <h2 className={h2}>近 30 天未計入的造訪</h2>
+      <p className="mb-2 text-sm text-subtle">
+        超過上限、沒有算進任何數字的次數，依碰到的上限分開列。某天特別多，通常是有人灌水，或整所學校共用一個網路。
+        {s.refusedSince && `從 ${s.refusedSince} 開始記錄。`}
+      </p>
+      {refused.length === 0 ? (
+        <p className="text-sm">近 30 天沒有未計入的造訪。</p>
+      ) : (
+        <Table
+          head={['日期', '新訪客上限', '單一訪客瀏覽上限', '單一網路瀏覽上限', '合計']}
+          rows={refused.map((r) => [r.day, r.newVisitor, r.views, r.networkViews, r.total])}
+        />
+      )}
+
       <h2 className={h2}>每月</h2>
       <Table
         head={['月份', '不重複訪客', '瀏覽次數']}
@@ -130,18 +155,19 @@ async function Stats() {
       <h2 className={h2}>國家／地區（累計）</h2>
       <Table head={['國家／地區', '不重複訪客']} rows={s.countries.map((c) => [c.country ?? '未知', c.visitors])} />
 
+      <h2 className={h2}>後台登入</h2>
+      <p className="text-sm">
+        近 24 小時登入失敗 <span className="font-semibold tabular-nums">{n(logins.count)}</span> 次
+        {logins.last && `，最近一次在 ${taipeiTime.format(logins.last)}`}。
+      </p>
+      <p className="mt-1 text-sm text-subtle">
+        自己打錯也算在內。次數很多代表有人在猜密碼，請確認後台密碼夠長且沒有用在別處。
+      </p>
+
       <h2 className={h2}>怎麼算的</h2>
-      <div className="space-y-2 text-sm text-subtle">
-        <p>
-          每日訪客以「IP＋瀏覽器」加上伺服器密鑰雜湊成一個無法還原的代碼；每月與累計的代碼改用網路（IPv6 只取前 64 位元）加上去掉版本號的瀏覽器種類，瀏覽器更新不算新訪客。不存 IP、不存瀏覽器識別字串，也不使用 cookie。「一天」與「一個月」以台北時間（Asia/Taipei）為界。
-        </p>
-        <p>
-          累計造訪人次是每天的不重複訪客加總（同一人在不同天各算一次）；瀏覽次數是頁面載入的總和。機器人與 /admin、/api 路徑不計入；同一網路（IPv6 以 /64 計）每天最多計入 30 位新訪客，同一訪客同一類頁面每天最多計 500 次瀏覽。
-        </p>
-        <p>
-          累計不重複訪客（瀏覽器＋網路組合）是出現過的「網路＋瀏覽器種類」組合數。同一個人換了網路或換了瀏覽器會再算一次，所以這個數字通常會高於實際人數；共用同一網路且瀏覽器種類相同的人只算一次。對外引用時，建議使用「累計造訪人次」與每日不重複訪客。
-        </p>
-      </div>
+      <ul className="list-disc space-y-1 pl-5 text-sm text-subtle">
+        {countingNotes('zh', s.refusedSince).map((t) => <li key={t}>{t}</li>)}
+      </ul>
       <p className="mt-6 flex gap-4 text-sm">
         {/* A file download, not a page: a plain anchor is what we want. */}
         {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}

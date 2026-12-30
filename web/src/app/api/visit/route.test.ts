@@ -1,5 +1,6 @@
 import { getWriteSql } from '@/db/write-client'
 import * as record from '@/lib/usage/record'
+import * as rollup from '@/lib/usage/rollup'
 import { POST } from './route'
 
 const sql = getWriteSql()!
@@ -19,7 +20,7 @@ const req = (path: unknown, headers: Record<string, string> = {}) =>
   })
 
 async function clean() {
-  for (const t of ['visit_day', 'visit_month', 'visitor_seen', 'usage_daily', 'usage_monthly', 'rate_limit_event']) {
+  for (const t of ['visit_day', 'visit_month', 'visitor_seen', 'usage_daily', 'usage_monthly', 'rate_limit_event', 'visit_refused_daily', 'visit_network_day', 'usage_rollup_run']) {
     await sql.unsafe(`delete from ${t}`)
   }
 }
@@ -99,4 +100,26 @@ test('database error: still 204, and the log carries no ip or ua', async () => {
   expect((await POST(req('/zh'))).status).toBe(204)
   expect(log).toHaveBeenCalled()
   expect(JSON.stringify(log.mock.calls)).not.toMatch(/1\.2\.3\.4|Chrome/)
+})
+
+test('the first visit of a day rolls up earlier days and deletes their codes; later ones do not', async () => {
+  const spy = vi.spyOn(rollup, 'rollupUsage')
+  await sql`insert into visit_day (day, visitor, page_type, views) values ('2020-01-01', ${'a'.repeat(64)}, 'home', 3)`
+  await POST(req('/zh'))
+  expect(await rows`select day::text, visitors, views from usage_daily where page_type = 'all'`).toEqual([
+    { day: '2020-01-01', visitors: 1, views: 3 },
+  ])
+  expect(await one`select count(*)::int n from visit_day where day = '2020-01-01'`).toEqual({ n: 0 })
+  await POST(req('/zh/explore'))
+  await POST(req('/zh', { 'user-agent': 'Mozilla/5.0 Firefox' }))
+  expect(spy).toHaveBeenCalledTimes(1)
+})
+
+test('a rollup that failed is tried again on the next visit', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  const spy = vi.spyOn(rollup, 'rollupUsage').mockRejectedValueOnce(new Error('db'))
+  expect((await POST(req('/zh'))).status).toBe(204)
+  await POST(req('/zh'))
+  expect(spy).toHaveBeenCalledTimes(2)
+  expect(await one`select views from visit_day`).toEqual({ views: 2 })
 })

@@ -1,4 +1,5 @@
 import { getWriteSql } from '@/db/write-client'
+import { MAX_NETWORK_VIEWS, MAX_NEW_PER_SOURCE, MAX_VIEWS } from './limits'
 import { recordVisit } from './record'
 
 const sql = getWriteSql()!
@@ -8,7 +9,7 @@ const rows = async (q: TemplateStringsArray, ...a: never[]) => [...(await sql(q,
 const one = async (q: TemplateStringsArray, ...a: never[]) => ({ ...(await rows(q, ...a))[0] })
 
 async function clean() {
-  for (const t of ['visit_day', 'visit_month', 'visitor_seen', 'usage_daily', 'usage_monthly', 'rate_limit_event']) {
+  for (const t of ['visit_day', 'visit_month', 'visitor_seen', 'usage_daily', 'usage_monthly', 'rate_limit_event', 'visit_refused_daily', 'visit_network_day', 'usage_rollup_run']) {
     await sql.unsafe(`delete from ${t}`)
   }
 }
@@ -18,9 +19,15 @@ afterAll(async () => {
   await sql.end()
 })
 
-test('50 reloads: one visitor, 50 views, one lifetime visitor', async () => {
-  for (let i = 0; i < 50; i++) await recordVisit(sql, { ...V, now: new Date('2026-12-01T02:00:00Z') })
-  expect(await one`select count(*)::int n, sum(views)::int v from visit_day`).toEqual({ n: 1, v: 50 })
+const refused = () => rows`select day::text, reason, count from visit_refused_daily order by day, reason`
+
+test('the limits are the published ones', () => {
+  expect([MAX_NEW_PER_SOURCE, MAX_VIEWS, MAX_NETWORK_VIEWS]).toEqual([30, 40, 1500])
+})
+
+test('25 reloads: one visitor, 25 views, one lifetime visitor, nothing refused', async () => {
+  for (let i = 0; i < 25; i++) await recordVisit(sql, { ...V, now: new Date('2026-12-01T02:00:00Z') })
+  expect(await one`select count(*)::int n, sum(views)::int v from visit_day`).toEqual({ n: 1, v: 25 })
   expect(await one`select count(*)::int n from visitor_seen`).toEqual({ n: 1 })
 })
 
@@ -48,12 +55,12 @@ const T = new Date('2026-12-01T02:00:00Z')
 const ua = (i: number) => `UA-${String.fromCharCode(97 + (i % 26), 97 + Math.floor(i / 26))}`
 
 test('one source gets at most 30 new visitor codes a day; the rest leave no row anywhere', async () => {
-  for (let i = 0; i < 100; i++) await recordVisit(sql, { ...V, ua: ua(i), now: T })
+  for (let i = 0; i < 35; i++) await recordVisit(sql, { ...V, ua: ua(i), now: T })
   expect(await one`select count(distinct visitor)::int n from visit_day where day='2026-12-01'`).toEqual({ n: 30 })
   expect(await one`select count(*)::int n from visit_month`).toEqual({ n: 30 })
   expect(await one`select count(*)::int n from visitor_seen`).toEqual({ n: 30 })
   // The 31st and later browsers are not recorded even on a later visit the same day.
-  await recordVisit(sql, { ...V, ua: ua(99), now: T })
+  await recordVisit(sql, { ...V, ua: ua(34), now: T })
   expect(await one`select count(*)::int n from visitor_seen`).toEqual({ n: 30 })
 })
 
@@ -72,9 +79,73 @@ test('the cap is per source and per Taipei day', async () => {
   expect(await one`select count(*)::int n from visit_day where day='2026-12-02'`).toEqual({ n: 1 })
 })
 
-test('views stop at 500 per day, visitor and page type', async () => {
-  for (let i = 0; i < 600; i++) await recordVisit(sql, { ...V, now: T })
-  expect(await one`select views from visit_day`).toEqual({ views: 500 })
+test('the 40th view of a page type counts; the 41st is refused and recorded', async () => {
+  for (let i = 0; i < 39; i++) await recordVisit(sql, { ...V, now: T })
+  expect((await recordVisit(sql, { ...V, now: T })).outcome).toBe('counted')
+  expect(await one`select views from visit_day`).toEqual({ views: 40 })
+  expect(await refused()).toEqual([])
+  expect((await recordVisit(sql, { ...V, now: T })).outcome).toBe('view_cap')
+  expect(await one`select views from visit_day`).toEqual({ views: 40 })
+  expect(await refused()).toEqual([{ day: '2026-12-01', reason: 'view_cap', count: 1 }])
+  // Another page type and another day have their own 40.
+  expect((await recordVisit(sql, { ...V, pageType: 'explore', now: T })).outcome).toBe('counted')
+  expect((await recordVisit(sql, { ...V, now: new Date('2026-12-01T16:00:00Z') })).outcome).toBe('counted')
+})
+
+test('a day that already holds more than 40 views (old limit) is kept as it is', async () => {
+  await recordVisit(sql, { ...V, now: T })
+  await sql`update visit_day set views = 300`
+  expect((await recordVisit(sql, { ...V, now: T })).outcome).toBe('view_cap')
+  expect(await one`select views from visit_day`).toEqual({ views: 300 })
+})
+
+test('the 31st new browser of a network is refused and recorded', async () => {
+  for (let i = 0; i < 30; i++) expect((await recordVisit(sql, { ...V, ua: ua(i), now: T })).outcome).toBe('counted')
+  expect((await recordVisit(sql, { ...V, ua: ua(30), now: T })).outcome).toBe('new_visitor_cap')
+  expect((await recordVisit(sql, { ...V, ua: ua(31), now: T })).outcome).toBe('new_visitor_cap')
+  expect(await refused()).toEqual([{ day: '2026-12-01', reason: 'new_visitor_cap', count: 2 }])
+})
+
+test('a network stops at its daily total of views; another network and the next day do not', async () => {
+  await recordVisit(sql, { ...V, now: T })
+  await sql`update visit_network_day set views = ${MAX_NETWORK_VIEWS - 1}`
+  expect((await recordVisit(sql, { ...V, now: T })).outcome).toBe('counted')
+  expect((await recordVisit(sql, { ...V, now: T })).outcome).toBe('network_view_cap')
+  // A browser not seen before is refused whole: it leaves no visitor code behind.
+  expect((await recordVisit(sql, { ...V, ua: 'UA-other', now: T })).outcome).toBe('network_view_cap')
+  expect(await one`select count(*)::int n from visitor_seen`).toEqual({ n: 1 })
+  expect(await one`select sum(views)::int v from visit_day`).toEqual({ v: 2 })
+  expect(await refused()).toEqual([{ day: '2026-12-01', reason: 'network_view_cap', count: 2 }])
+  expect((await recordVisit(sql, { ...V, ip: '5.6.7.8', now: T })).outcome).toBe('counted')
+  expect((await recordVisit(sql, { ...V, now: new Date('2026-12-01T16:00:00Z') })).outcome).toBe('counted')
+})
+
+test('the network total adds up every browser and page type, over a whole IPv6 /64', async () => {
+  await recordVisit(sql, { ...V, ip: '2001:db8:1:2::1', now: T })
+  await recordVisit(sql, { ...V, ip: '2001:db8:1:2::2', ua: 'UA2', pageType: 'explore', now: T })
+  expect(await rows`select views from visit_network_day`).toEqual([{ views: 2 }])
+})
+
+test('60 simultaneous visits: exactly 40 count and 20 are recorded as refused', async () => {
+  const out = await Promise.all(Array.from({ length: 60 }, () => recordVisit(sql, { ...V, now: T })))
+  expect(out.filter((r) => r.outcome === 'counted')).toHaveLength(40)
+  expect(await one`select count(*)::int n, sum(views)::int v from visit_day`).toEqual({ n: 1, v: 40 })
+  expect(await refused()).toEqual([{ day: '2026-12-01', reason: 'view_cap', count: 20 }])
+})
+
+test('refusal and network rows hold no ip and no user-agent', async () => {
+  for (let i = 0; i < 41; i++) await recordVisit(sql, { ...V, now: T })
+  for (const t of ['visit_refused_daily', 'visit_network_day', 'rate_limit_event']) {
+    const dump = JSON.stringify(await sql.unsafe(`select * from ${t}`))
+    expect(dump).not.toContain('1.2.3.4')
+    expect(dump).not.toContain('UA1')
+  }
+})
+
+test('reports whether the daily rollup is still due', async () => {
+  expect((await recordVisit(sql, { ...V, now: T })).rollupDue).toBe(true)
+  await sql`insert into usage_rollup_run (day, ran_at) values ('2026-12-01', now())`
+  expect((await recordVisit(sql, { ...V, now: T })).rollupDue).toBe(false)
 })
 
 const CHROME = (v: string) => `Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/${v} Safari/537.36`

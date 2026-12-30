@@ -1,7 +1,10 @@
 import pytest, psycopg
 from collegedata.sources import ensure_source
 
-USAGE_TABLES = ("rate_limit_event", "visit_day", "visit_month", "visitor_seen", "usage_daily", "usage_monthly")
+USAGE_TABLES = ("rate_limit_event", "visit_day", "visit_month", "visitor_seen", "usage_daily", "usage_monthly",
+                # 0018: guards around the counters and the admin login
+                "visit_refused_daily", "visit_network_day", "usage_rollup_run",
+                "admin_login_failure", "admin_session_revoked")
 CASE_TABLES = ("case_submission", "submission_rejection_daily", "site_counter")
 DATA_TABLES = ("source", "institution", "program", "admission_stat", "admission_requirement",
                "cost", "strength", "field", "institution_stat", "fetch_log", "cac_fetch")
@@ -183,6 +186,23 @@ def test_usage_tables_grant_nothing_to_anon_or_authenticated(db):
         (list(USAGE_TABLES),)).fetchall()
     assert rows == []
 
+
+RECORD_VISIT = ("record_visit(date, timestamptz, timestamptz, bpchar, bpchar, bpchar, bpchar, bpchar, "
+                "bpchar, text, integer, integer, integer)")
+
+@pytest.mark.parametrize("role,allowed", [("web_writer", True), ("web_reader", False), ("anon", False), ("public", False)])
+def test_only_web_writer_may_count_a_visit(db, role, allowed):
+    row = db.execute("select has_function_privilege(%s, %s, 'execute')", (role, RECORD_VISIT)).fetchone()
+    assert row[0] is allowed
+
+def test_counting_a_visit_runs_with_the_callers_rights(db):
+    # A security-definer function would let any role that may call it write the usage tables.
+    assert db.execute("select prosecdef from pg_proc where proname = 'record_visit'").fetchall() == [(False,)]
+
+@pytest.mark.parametrize("role", ["web_reader", "web_writer"])
+def test_website_roles_cannot_hold_a_query_longer_than_five_seconds(db, role):
+    row = db.execute("select rolconfig from pg_roles where rolname = %s", (role,)).fetchone()
+    assert "statement_timeout=5s" in (row[0] or [])
 
 _case_n = 0
 

@@ -38,7 +38,7 @@
 
    接著取得連線字串：到 Supabase 專案 → Settings → Database → Connection string，Method 選 **Transaction pooler**（port 6543）。使用者名稱格式為 `web_reader.<project-ref>`（`<project-ref>` 就是 Supabase 網址中的那一串英數字），把密碼換成上面設定的強密碼，得到的字串即為 `DATABASE_URL`。
 
-   若 pooler 拒絕這個自訂角色登入，可暫時改用 `postgres` 使用者的 Transaction pooler 連線字串（公開頁面程式仍只讀），並在 GitHub Issue 記下原因。**但 `postgres` 會略過資料列層級權限（RLS），已下架案例與管理連結雜湊在資料庫層就不受保護；這個替代做法必須在計畫 4b（案例投稿）上線前改回 `web_reader`。**
+   **網站只能用 `web_reader`（`DATABASE_URL`）和 `web_writer`（`DATABASE_WRITE_URL`）這兩個身分執行，任何情況都不要改用 `postgres`，暫時的也不行。** `postgres` 會略過資料列層級權限（RLS），已下架案例與管理連結雜湊在資料庫層就不受保護，也不受 5 秒查詢時限約束。若 pooler 拒絕 `web_reader` 登入，改用 Direct connection 字串（使用者名稱仍是 `web_reader`）；仍不行就先停下來，不要部署。（GitHub Actions 的管線是另一回事：它要寫入學校資料，用的是自己的 `DATABASE_URL` secret，不要填到 Vercel。）
 
 2. **Vercel：匯入專案並設定環境變數。** 到 [vercel.com](https://vercel.com) 用 GitHub 帳號登入 → 首頁按 Add New → Project → 在 Import Git Repository 找到 `college-requirement`，按 Import → Root Directory 按 Edit，選 `web` → 展開 Environment Variables，新增兩個變數：
    - `DATABASE_URL`：步驟 1 得到的連線字串。
@@ -83,13 +83,38 @@
 
    每個變數的 Environments 勾選 Production 即可，不要勾 Preview／Development（否則預覽部署的瀏覽會寫進正式統計）；變數名稱不要加 `NEXT_PUBLIC_`。存檔後到 Deployments 頁，對最新一筆按 Redeploy。
 
-5. **確認。** 開啟 `https://<你的網址>/admin`，用 `ADMIN_PASSWORD` 登入，能看到後台即設定完成。連續輸錯 5 次會鎖定 15 分鐘，屬正常保護。
+5. **確認。** 開啟 `https://<你的網址>/admin`，用 `ADMIN_PASSWORD` 登入，能看到後台即設定完成。
+
+   登入保護的規則：
+   - 同一個網路在 15 分鐘內輸錯 5 次會鎖定，等 15 分鐘再試；IPv6 以前 64 位元（通常是同一戶）算同一個網路。
+   - 沒有「全站鎖定」，所以別人在其他網路亂猜密碼，不會害擁有者自己登不進去。急著登入又被鎖住時，換一個網路（例如手機行動網路）即可。
+   - 每次失敗只記下時間與次數，不記是誰；近 24 小時的次數顯示在 `/admin/usage`。數字異常高代表有人在猜密碼。因為換網路就能繼續猜，真正的防線是密碼本身：請用密碼管理員產生 20 個字元以上的隨機密碼。
+   - 按「登出」會讓那次登入在伺服器端立刻失效，被複製走的 cookie 也不能再用；沒登出的話 12 小時後自動失效。
 
 **更換後台密碼：** 在 Vercel 改掉 `ADMIN_PASSWORD` 並重新部署後，所有已登入的後台工作階段都會失效、需要重新登入；要讓所有人登出時請用這個方法，不要為此更換 `APP_SECRET`（換掉它會讓累計人數重複計算）。
 
 **連線池拒絕 `web_writer` 時：** 若步驟 2 的連線字串無法登入，改用 Supabase 的直接連線（Direct connection，不經連線池）字串，使用者名稱仍是 `web_writer`，作為 `DATABASE_WRITE_URL`。若直接連線也不行，請停下來、不要往下做，並把狀況告訴維護者；**不得改用 `postgres` 身分寫入**，因為 `postgres` 會略過資料列層級權限（RLS），權限限制就失去作用。
 
 **關於來源辨識：** 訪客計數、投稿頻率限制與登入鎖定是從 Vercel 設定的 `x-forwarded-for` 標頭辨識來源。若日後網站改放在別的主機，該主機必須自行覆寫這個標頭，否則來源可被偽造；也必須保留原本的 `Host` 標頭，否則跨站檢查（比對 `Origin` 與 `Host`）會把所有造訪都丟掉，統計會一直是零。
+
+### 使用統計的上限、彙總與每日排程
+
+**部署順序：先在正式資料庫套用 `0018_usage_guards.sql`，再合併／部署用到它的程式。** 順序反過來時，造訪不會被計入，後台也打不開。0018 只新增資料表、函式與角色設定，不會改動既有的統計數字；先套用時，舊版程式照常運作。
+
+計數規則（程式裡的唯一來源是 `web/src/lib/usage/limits.ts`，後台與匯出檔會自動顯示同樣的數字）：
+
+- 同一網路每天最多計入 30 位新訪客。
+- 同一訪客、同一類頁面每天最多計 40 次瀏覽（0018 之前是 500 次）。
+- 同一網路每天合計最多計 1,500 次瀏覽。
+- 超過上限的造訪不計入，只依日期與原因累計次數，顯示在 `/admin/usage`，匯出的 CSV 也有（`not_counted` 一節）。
+- 對外引用時，建議用「每日不重複訪客」。這種統計無法完全防止灌水或漏算，CSV 的 `notes` 一節有中英文說明。
+
+彙總與刪除：每個台北日的第一次造訪，會把前幾天的資料彙總成每日數字，並刪除那些天的訪客代碼與防灌水代碼。沒有人造訪的日子由 Vercel Cron 補上：`web/vercel.json` 設定每天 16:05 UTC（台北 00:05）呼叫 `/api/usage-rollup`。免費方案每天可執行一次，實際時間會落在台北 00:00–00:59 之間。這個網址不需要密鑰：它不收參數、不回傳資料，當天做過之後再呼叫只會查一次資料庫就結束。
+
+部署後請確認：
+
+1. Vercel 專案的 Cron Jobs 頁面有 `/api/usage-rollup`。隔天到 Supabase SQL Editor 執行 `select * from usage_rollup_run order by day desc limit 5;`，每天應各有一列。Vercel 不保證每次排程都會執行，漏掉時由下一次造訪或隔天的排程補做。
+2. 執行 `select rolname, rolconfig from pg_roles where rolname in ('web_reader', 'web_writer');`，兩列都應有 `statement_timeout=5s`（網站的單一查詢最多跑 5 秒）。這個設定只對新連線生效。
 
 ### 日常管理：下架或刪除案例
 
@@ -103,7 +128,7 @@
 
 以下項目需要由擁有者在正式環境手動確認，不可略過：
 
-1. 到 Vercel 專案 Settings → Environment Variables 查看 `DATABASE_URL`，使用者名稱必須是 `web_reader.` 開頭。若是 `postgres.` 開頭，`postgres` 會略過資料列層級權限（RLS），已下架案例與兩個雜湊欄的保護就只剩程式層；請改回 `web_reader`（做法見上方「網站（Vercel）」步驟 1），並在案例投稿功能上線前完成。若暫時無法改，到 GitHub 開一個 Issue 記錄。
+1. 到 Vercel 專案 Settings → Environment Variables 查看 `DATABASE_URL`，使用者名稱必須是 `web_reader.` 開頭。若是 `postgres.` 開頭，`postgres` 會略過資料列層級權限（RLS），已下架案例與兩個雜湊欄的保護就只剩程式層；請立刻改回 `web_reader`（做法見上方「網站（Vercel）」步驟 1）。`DATABASE_WRITE_URL` 同理，必須是 `web_writer.` 開頭。
 2. **在合併或部署計畫 4b 之前**，先在正式資料庫套用 `0007_web_writer_usage.sql` 與 `0008_cases.sql`（建置時會查詢 `case_public`，順序反過來會讓 Vercel 建置失敗；兩者都只新增東西，可以提前套用），再依本節步驟 1–5 完成設定。
 3. 上線後開 `/admin/usage`，自己瀏覽幾個頁面後重新整理，確認「今天」的數字有增加，並記下畫面上的統計起始日。
 4. 上線後自己投一則測試案例（內容不含個資），確認它出現在該校系頁；用成功頁的管理連結刪除它；再到 `/admin/usage` 確認累計投稿數有計入這一則（刪除後累計數不減少，目前公開數則減少）。

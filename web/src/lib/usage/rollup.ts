@@ -1,8 +1,14 @@
 import 'server-only'
 import type { Sql } from 'postgres'
+import { pruneLoginFailures } from '@/lib/admin/login-failures'
+import { pruneRevokedSessions } from '@/lib/admin/revocation'
 import { rateLimitPrune } from '@/lib/server/rate-limit'
 import { taipeiDay, taipeiMonth } from '@/lib/server/taipei-time'
 
+// Runs on the first visit of each Taipei day, from a daily schedule (vercel.json) for days
+// without visits, and when the owner opens the usage page. It turns past days into totals
+// and deletes the visitor codes behind them.
+//
 // Each statement aggregates exactly the rows it deletes (delete … returning), so a
 // visit written while the rollup runs is either in both the per-type rows and the
 // 'all' row, or in neither and stays for the next run. A row that arrives for a day
@@ -40,7 +46,19 @@ export async function rollupUsage(sql: Sql, now: Date): Promise<void> {
       group by month
       on conflict do nothing`
   })
-  // Keeps rows from the last 2 days: longer than the 15-minute login window and the
-  // one Taipei day the visit_new cap counts over.
+  await sql`delete from visit_network_day where day < ${today}`
   await rateLimitPrune(sql, now)
+  await pruneRevokedSessions(sql, now)
+  await pruneLoginFailures(sql, now)
+  // Written last: a run that failed half-way leaves no mark and is tried again.
+  await sql`insert into usage_rollup_run (day, ran_at) values (${today}, ${now}) on conflict do nothing`
+}
+
+// The scheduled run: does the rollup unless this Taipei day already had one. Returns
+// whether it ran. Safe to call any number of times.
+export async function rollupIfDue(sql: Sql, now: Date): Promise<boolean> {
+  const done = await sql`select 1 from usage_rollup_run where day = ${taipeiDay(now)}`
+  if (done.length > 0) return false
+  await rollupUsage(sql, now)
+  return true
 }

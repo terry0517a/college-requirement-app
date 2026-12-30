@@ -1,20 +1,19 @@
 import 'server-only'
-import type { ISql, Sql } from 'postgres'
+import type { Sql } from 'postgres'
 import { normalizeIpForLongTerm, normalizeUaForLongTerm } from '@/lib/server/client-info'
-import { rateLimitCount, rateLimitHit } from '@/lib/server/rate-limit'
 import { hmacHex } from '@/lib/server/secret'
 import { taipeiDay, taipeiMonth } from '@/lib/server/taipei-time'
+import { MAX_NETWORK_VIEWS, MAX_NEW_PER_SOURCE, MAX_VIEWS } from './limits'
 import type { PageType } from './page-type'
-
-// Anti-inflation limits (final review, 2026-12-02): one source (IP) creates at most
-// MAX_NEW_PER_SOURCE new day codes per Taipei day, and one visitor's views of one page
-// type stop counting at MAX_VIEWS per day. Over a limit, nothing is recorded.
-export const MAX_NEW_PER_SOURCE = 30
-export const MAX_VIEWS = 500
 
 type Visit = { ip: string; ua: string; country: string | null; pageType: PageType; now: Date; secret: string }
 
-export async function recordVisit(sql: Sql, v: Visit): Promise<void> {
+export type RefusalReason = 'new_visitor_cap' | 'view_cap' | 'network_view_cap'
+
+// Counts one visit, or records which limit refused it. The work is one call to the
+// database function record_visit (migration 0018), which checks and writes under one lock.
+// rollupDue: the daily rollup has not finished yet on this Taipei day.
+export async function recordVisit(sql: Sql, v: Visit): Promise<{ outcome: 'counted' | RefusalReason; rollupDue: boolean }> {
   const day = taipeiDay(v.now)
   const month = taipeiMonth(v.now)
   const dayId = hmacHex(v.secret, ['day', day, v.ip, v.ua])
@@ -23,36 +22,13 @@ export async function recordVisit(sql: Sql, v: Visit): Promise<void> {
   const ua = normalizeUaForLongTerm(v.ua)
   const monthId = hmacHex(v.secret, ['month', month, ip, ua])
   const everId = hmacHex(v.secret, ['ever', ip, ua])
-
-  const write = (q: ISql) => q`
-    with d as (
-      insert into visit_day (day, visitor, page_type, views)
-      values (${day}, ${dayId}, ${v.pageType}, 1)
-      on conflict (day, visitor, page_type) do update set views = visit_day.views + 1
-      where visit_day.views < ${MAX_VIEWS}
-    ), m as (
-      insert into visit_month (month, visitor) values (${month}, ${monthId})
-      on conflict do nothing
-    )
-    insert into visitor_seen (visitor, first_day, country) values (${everId}, ${day}, ${v.country})
-    on conflict do nothing`
-  const seenToday = async (q: ISql) =>
-    (await q`select 1 from visit_day where day = ${day} and visitor = ${dayId} limit 1`).length > 0
-
-  if (await seenToday(sql)) {
-    await write(sql)
-    return
-  }
-  // Keyed on the normalised IP so rotating addresses inside one IPv6 /64 shares one cap.
-  const srcKey = hmacHex(v.secret, ['visit_src', day, ip])
+  // Keyed on the normalised IP so rotating addresses inside one IPv6 /64 shares one limit.
+  const network = hmacHex(v.secret, ['visit_src', day, ip])
   const dayStart = new Date(`${day}T00:00:00+08:00`)
-  await sql.begin(async (tx) => {
-    // One source at a time, so concurrent requests cannot all slip under the cap.
-    await tx`select pg_advisory_xact_lock(hashtext(${srcKey}))`
-    if (!(await seenToday(tx))) {
-      if ((await rateLimitCount(tx, 'visit_new', srcKey, dayStart)) >= MAX_NEW_PER_SOURCE) return
-      await rateLimitHit(tx, 'visit_new', srcKey, v.now)
-    }
-    await write(tx)
-  })
+
+  const [r] = await sql<{ outcome: 'counted' | RefusalReason; rollup_due: boolean }[]>`
+    select outcome, rollup_due from record_visit(
+      ${day}, ${dayStart}, ${v.now}, ${month}, ${network}, ${dayId}, ${monthId}, ${everId},
+      ${v.country}, ${v.pageType}, ${MAX_NEW_PER_SOURCE}, ${MAX_VIEWS}, ${MAX_NETWORK_VIEWS})`
+  return { outcome: r.outcome, rollupDue: r.rollup_due }
 }

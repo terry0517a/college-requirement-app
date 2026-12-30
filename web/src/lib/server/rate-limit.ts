@@ -1,5 +1,6 @@
 import 'server-only'
 import type { ISql } from 'postgres'
+import { taipeiDay } from './taipei-time'
 
 // Accepts a pool or a transaction.
 type Sql = ISql
@@ -15,8 +16,12 @@ export async function rateLimitCount(sql: Sql, purpose: string, key: string, sin
   return row.n
 }
 
+// Limits look back at most to the start of the Taipei day or one hour, whichever is
+// earlier, so nothing older is kept. With one run per day no code gets to be two days old,
+// which is what the About page promises. A limit with a longer window must change this.
 export async function rateLimitPrune(sql: Sql, now: Date): Promise<void> {
-  const cutoff = new Date(now.getTime() - 2 * 24 * 60 * 60 * 1000)
+  const dayStart = new Date(`${taipeiDay(now)}T00:00:00+08:00`)
+  const cutoff = new Date(dayStart.getTime() - 60 * 60 * 1000)
   await sql`delete from rate_limit_event where created_at < ${cutoff}`
 }
 

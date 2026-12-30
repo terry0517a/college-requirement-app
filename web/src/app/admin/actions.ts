@@ -6,9 +6,11 @@ import { redirect } from 'next/navigation'
 import { getWriteSql } from '@/db/write-client'
 import { checkPassword } from '@/lib/admin/password'
 import { requireAdmin } from '@/lib/admin/guard'
+import { recordLoginFailure } from '@/lib/admin/login-failures'
+import { revokeSession } from '@/lib/admin/revocation'
 import { SESSION_COOKIE, SESSION_HOURS, createSessionToken } from '@/lib/admin/session'
 import { deleteCase, setCaseStatus } from '@/lib/cases/admin'
-import { clientInfo } from '@/lib/server/client-info'
+import { clientInfo, normalizeIpForLongTerm } from '@/lib/server/client-info'
 import { rateLimitCount, rateLimitHit, rateLimitRelease } from '@/lib/server/rate-limit'
 import { getAppSecret, hmacHex } from '@/lib/server/secret'
 import { taipeiDay } from '@/lib/server/taipei-time'
@@ -26,19 +28,25 @@ export async function loginAction(_prev: LoginState, formData: FormData): Promis
 
   const now = new Date()
   const { ip } = clientInfo(await headers())
-  const key = hmacHex(secret, ['login', taipeiDay(now), ip ?? 'unknown'])
+  // An IPv6 /64 is one source. The lockout is per source only: a site-wide one would let an
+  // attacker lock the owner out. Attacks from many sources show up as a count on /admin/usage.
+  const key = hmacHex(secret, ['login', taipeiDay(now), ip ? normalizeIpForLongTerm(ip) : 'unknown'])
 
   const since = new Date(now.getTime() - WINDOW_MS)
-  const locked = { error: '嘗試次數過多，請 15 分鐘後再試' }
-  // Already locked out: refuse without writing, so repeated requests cannot grow the table.
-  if ((await rateLimitCount(sql, 'login_fail', key, since)) >= MAX_FAILS) return locked
+  const refuse = async (error: string): Promise<LoginState> => {
+    await recordLoginFailure(sql, now)
+    return { error }
+  }
+  const locked = '嘗試次數過多，請 15 分鐘後再試'
+  // Already locked out: add no row for this source, so repeated requests cannot grow the table.
+  if ((await rateLimitCount(sql, 'login_fail', key, since)) >= MAX_FAILS) return refuse(locked)
   // Otherwise record the attempt first, then decide from a count that includes it: requests
   // sent at the same moment cannot all slip under the limit before a failure is written.
   await rateLimitHit(sql, 'login_fail', key, now)
-  if ((await rateLimitCount(sql, 'login_fail', key, since)) > MAX_FAILS) return locked
+  if ((await rateLimitCount(sql, 'login_fail', key, since)) > MAX_FAILS) return refuse(locked)
 
   const password = formData.get('password')
-  if (typeof password !== 'string' || !checkPassword(password)) return { error: '密碼錯誤' }
+  if (typeof password !== 'string' || !checkPassword(password)) return refuse('密碼錯誤')
 
   // A successful login leaves no failure counted against the source.
   await rateLimitRelease(sql, 'login_fail', key, now)
@@ -55,7 +63,13 @@ export async function loginAction(_prev: LoginState, formData: FormData): Promis
 
 export async function logoutAction(): Promise<void> {
   await requireAdmin()
-  ;(await cookies()).delete({ name: SESSION_COOKIE, path: '/admin' })
+  const jar = await cookies()
+  const token = jar.get(SESSION_COOKIE)?.value
+  const secret = getAppSecret()
+  const sql = getWriteSql()
+  // End the session itself, not only this browser's copy of the cookie.
+  if (token && secret && sql) await revokeSession(sql, secret, token)
+  jar.delete({ name: SESSION_COOKIE, path: '/admin' })
   redirect('/admin/login')
 }
 

@@ -48,8 +48,10 @@ export async function POST(request: Request): Promise<Response> {
     const secret = getAppSecret()
     if (!sql || !secret) return done()
     const now = new Date()
-    await recordVisit(sql, { ip, ua, country, pageType, now, secret })
-    if (Math.random() < 1 / 50) await rollupUsage(sql, now)
+    const { rollupDue } = await recordVisit(sql, { ip, ua, country, pageType, now, secret })
+    // First visit of a Taipei day (or the last rollup failed): total up past days and
+    // delete their visitor codes.
+    if (rollupDue) await rollupUsage(sql, now)
   } catch (e) {
     console.error('visit: failed', e instanceof Error ? e.name : 'error')
   }

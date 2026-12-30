@@ -1,6 +1,7 @@
 import 'server-only'
 import type { Sql } from 'postgres'
 import { addDays, taipeiDay, taipeiMonth } from '@/lib/server/taipei-time'
+import { countingNotes } from './notes'
 import { rollupUsage } from './rollup'
 
 export type UsageStats = {
@@ -16,6 +17,9 @@ export type UsageStats = {
   pages: { pageType: string; views: number }[]
   countries: { country: string | null; visitors: number }[]
   visitorRows: number
+  // Visits a limit refused, newest day first. Never part of the totals above.
+  refused: { day: string; newVisitor: number; views: number; networkViews: number; total: number }[]
+  refusedSince: string | null
 }
 
 type Day = { day: string; visitors: number; views: number }
@@ -68,6 +72,15 @@ export async function getUsageStats(sql: Sql, now: Date): Promise<UsageStats> {
       select country, count(*)::int as visitors from visitor_seen
       group by country order by visitors desc, country nulls last`
 
+    const refused = await tx<UsageStats['refused']>`
+      select day::text as day,
+             coalesce(sum(count) filter (where reason = 'new_visitor_cap'), 0)::int as "newVisitor",
+             coalesce(sum(count) filter (where reason = 'view_cap'), 0)::int as views,
+             coalesce(sum(count) filter (where reason = 'network_view_cap'), 0)::int as "networkViews",
+             sum(count)::int as total
+      from visit_refused_daily group by day order by day desc`
+    const [guards] = await tx<{ since: string | null }[]>`select min(day)::text as since from usage_rollup_run`
+
     const todayRow: Day = { day: today, visitors: live.visitors, views: Number(live.views) }
     const byDay = new Map<string, Day>()
     for (const r of past) byDay.set(r.day, { day: r.day, visitors: r.visitors, views: Number(r.views) })
@@ -102,8 +115,20 @@ export async function getUsageStats(sql: Sql, now: Date): Promise<UsageStats> {
       pages: pageRows.map((r) => ({ pageType: r.page_type, views: Number(r.views) })),
       countries: countryRows,
       visitorRows: seen.rows,
+      refused: refused.map((r) => ({ ...r })),
+      refusedSince: guards.since,
     }
   })
+}
+
+// The mean of the finished days among the last 30, from the first counted day on. Null
+// before one full day has passed. One decimal.
+export function averageDailyVisitors(s: Pick<UsageStats, 'daily' | 'since'>): { days: number; average: number } | null {
+  const since = s.since
+  if (since === null) return null
+  const days = s.daily.slice(0, -1).filter((d) => d.day >= since)
+  if (days.length === 0) return null
+  return { days: days.length, average: Math.round((sum(days).visits / days.length) * 10) / 10 }
 }
 
 function cell(v: string | number | null): string {
@@ -111,7 +136,7 @@ function cell(v: string | number | null): string {
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
 }
 
-// UTF-8 with a BOM so Excel reads it correctly. Four sections, each with a title line.
+// UTF-8 with a BOM so Excel reads it correctly. Six sections, each with a title line.
 export function usageCsv(s: UsageStats, cases: { submittedEver: number; published: number } | null): string {
   const row = (...v: (string | number | null)[]) => v.map(cell).join(',')
   const lines: string[] = [
@@ -123,10 +148,19 @@ export function usageCsv(s: UsageStats, cases: { submittedEver: number; publishe
     row('lifetime_views', s.lifetime.views),
     row('countries', s.lifetime.countries),
     ...(cases ? [row('cases_submitted', cases.submittedEver), row('cases_published', cases.published)] : []),
+    row('not_counted_recorded_since', s.refusedSince),
+    '',
+    'notes',
+    ...countingNotes('zh', s.refusedSince).map((t) => row(t)),
+    ...countingNotes('en', s.refusedSince).map((t) => row(t)),
     '',
     'daily',
     row('day', 'visitors', 'views'),
     ...s.allDaily.map((d) => row(d.day, d.visitors, d.views)),
+    '',
+    'not_counted',
+    row('day', 'new_visitor_cap', 'view_cap', 'network_view_cap', 'total'),
+    ...s.refused.map((r) => row(r.day, r.newVisitor, r.views, r.networkViews, r.total)),
     '',
     'monthly',
     row('month', 'visitors', 'views'),

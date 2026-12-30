@@ -22,12 +22,13 @@ test('counts only hits for the same purpose and key since the given time', async
   expect(await rateLimitCount(sql, 'submit', K1, new Date('2026-11-30T00:00:00Z'))).toBe(0)
 })
 
-test('prune removes records older than 2 days', async () => {
-  const now = new Date('2026-12-05T00:00:00Z')
-  await rateLimitHit(sql, 'submit', K1, new Date('2026-12-02T23:59:00Z'))
-  await rateLimitHit(sql, 'submit', K1, new Date('2026-12-03T00:01:00Z'))
+test('prune keeps today (Taipei) and the hour before it, nothing older', async () => {
+  const now = new Date('2026-12-05T00:00:00Z') // 08:00 Taipei; the day began 2026-12-04T16:00Z
+  await rateLimitHit(sql, 'submit', K1, new Date('2026-12-04T14:59:00Z'))
+  await rateLimitHit(sql, 'submit', K1, new Date('2026-12-04T15:01:00Z'))
+  await rateLimitHit(sql, 'submit', K1, new Date('2026-12-04T16:00:00Z'))
   await rateLimitPrune(sql, now)
-  expect(await rateLimitCount(sql, 'submit', K1, new Date('2026-01-01T00:00:00Z'))).toBe(1)
+  expect(await rateLimitCount(sql, 'submit', K1, new Date('2026-01-01T00:00:00Z'))).toBe(2)
 })
 
 test('release removes exactly one matching hit', async () => {

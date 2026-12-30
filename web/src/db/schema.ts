@@ -176,6 +176,43 @@ export const usageMonthly = pgTable('usage_monthly', {
   visitors: integer('visitors').notNull(),
 })
 
+// Guards around the counters and the admin login (migration 0018), same write connection.
+
+export const visitRefusedDaily = pgTable(
+  'visit_refused_daily',
+  {
+    day: date('day', { mode: 'string' }).notNull(),
+    reason: text('reason').notNull(),
+    count: integer('count').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.day, t.reason] })],
+)
+
+export const visitNetworkDay = pgTable(
+  'visit_network_day',
+  {
+    day: date('day', { mode: 'string' }).notNull(),
+    network: char('network', { length: 64 }).notNull(),
+    views: integer('views').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.day, t.network] })],
+)
+
+export const usageRollupRun = pgTable('usage_rollup_run', {
+  day: date('day', { mode: 'string' }).primaryKey(),
+  ranAt: timestamp('ran_at', { withTimezone: true, mode: 'date' }).notNull(),
+})
+
+export const adminLoginFailure = pgTable('admin_login_failure', {
+  minute: timestamp('minute', { withTimezone: true, mode: 'date' }).primaryKey(),
+  count: integer('count').notNull(),
+})
+
+export const adminSessionRevoked = pgTable('admin_session_revoked', {
+  tokenHash: char('token_hash', { length: 64 }).primaryKey(),
+  expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'date' }).notNull(),
+})
+
 // Case submissions (migration 0008). case_submission and the two small tables are
 // written through the write connection; public pages read only case_public.
 

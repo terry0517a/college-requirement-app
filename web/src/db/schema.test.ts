@@ -8,6 +8,8 @@ const tables = Object.values(schema).filter((v) => is(v, PgTable)) as PgTable[]
 
 test('schema covers the expected tables', () => {
   expect(tables.map((t) => getTableConfig(t).name).sort()).toEqual([
+    'admin_login_failure',
+    'admin_session_revoked',
     'admission_requirement',
     'admission_stat',
     'case_public',
@@ -24,8 +26,11 @@ test('schema covers the expected tables', () => {
     'submission_rejection_daily',
     'usage_daily',
     'usage_monthly',
+    'usage_rollup_run',
     'visit_day',
     'visit_month',
+    'visit_network_day',
+    'visit_refused_daily',
     'visitor_seen',
   ])
 })
