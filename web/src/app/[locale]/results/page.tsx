@@ -3,7 +3,6 @@ import { notFound } from 'next/navigation'
 import { hasLocale } from '@/i18n/config'
 import { getDictionary } from '@/i18n/dictionaries'
 import { getFields } from '@/lib/data'
-import NoScript from '@/components/NoScript'
 import ResultsView from '@/components/ResultsView'
 
 /** CAC's programme rules for the 116 admission year (entry 2027), the newest ones published. */
@@ -43,7 +42,6 @@ export default async function ResultsPage({ params }: PageProps<'/[locale]/resul
           </a>
         </p>
       </div>
-      <NoScript locale={locale} t={dict.profile} />
       <ResultsView locale={locale} fit={dict.fit} t={t} fields={fields} />
     </div>
   )

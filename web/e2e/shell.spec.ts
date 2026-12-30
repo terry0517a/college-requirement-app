@@ -216,8 +216,14 @@ test.describe('without JavaScript', () => {
     await page.goto('/zh/explore')
     await expect(page.locator('noscript p')).toBeVisible()
     // Playwright's text selectors skip <noscript>, so read the element itself.
-    expect(await page.locator('noscript p').textContent()).toContain('需要開啟 JavaScript')
+    // Every page that stays empty without it is named; measured with JavaScript off on each kind of page.
+    expect(await page.locator('noscript p').textContent()).toBe(
+      '探索、比較、案例、我的檔案、結果和回報錯誤這幾頁需要開啟 JavaScript 才能使用；首頁、關於本站、學校與校系頁面不需要。',
+    )
     await page.goto('/en/schools/1')
     await expect(page.locator('noscript p')).toBeVisible()
+    expect(await page.locator('noscript p').textContent()).toBe(
+      'The Explore, Compare, Cases, Profile, Results and “Report a problem” pages need JavaScript. The home page, About, and school and program pages work without it.',
+    )
   })
 })

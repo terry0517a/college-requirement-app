@@ -13,6 +13,10 @@ export default defineConfig({
     environment: 'node',
     // DB-backed test files share tables, so files run one after another.
     fileParallelism: false,
+    // Many tests walk up to a limit one database call at a time (the 121st attempt, the 41st
+    // view). On a busy machine or a small CI runner that takes longer than the 5-second default,
+    // and a test that times out keeps writing into the tables the next tests use.
+    testTimeout: 30_000,
     globals: true,
     exclude: [...configDefaults.exclude, 'e2e/**'],
     setupFiles: ['./tests/setup-db.ts'],

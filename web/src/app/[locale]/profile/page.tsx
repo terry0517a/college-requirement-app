@@ -3,7 +3,6 @@ import { notFound } from 'next/navigation'
 import { hasLocale } from '@/i18n/config'
 import { getDictionary } from '@/i18n/dictionaries'
 import { getFields } from '@/lib/data'
-import NoScript from '@/components/NoScript'
 import ProfileForm from '@/components/ProfileForm'
 
 export async function generateMetadata({ params }: PageProps<'/[locale]/profile'>): Promise<Metadata> {
@@ -27,7 +26,6 @@ export default async function ProfilePage({ params }: PageProps<'/[locale]/profi
         <h1 className="page-title">{dict.profile.title}</h1>
         <p className="text-sm text-subtle">{dict.profile.privacy}</p>
       </div>
-      <NoScript locale={locale} t={dict.profile} />
       <ProfileForm locale={locale} fields={fields} t={dict.profile} subjects={dict.fit.subjects} />
     </div>
   )

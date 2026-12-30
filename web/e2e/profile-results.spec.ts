@@ -142,14 +142,16 @@ test('/api/fit-data answers only its two real addresses', async ({ request }) =>
 test.describe('without JavaScript', () => {
   test.use({ javaScriptEnabled: false })
   for (const path of ['/zh/profile', '/zh/results']) {
-    test(`${path} says so and links to pages that work`, async ({ page }) => {
+    test(`${path} says so once and shows nothing that cannot work`, async ({ page }) => {
       await page.goto(path)
       const main = page.locator('main')
       // getByText skips everything inside <noscript>, so it is looked up by element.
+      // One note, the site-wide one, and it names these two pages.
       const note = main.locator('noscript p')
+      await expect(note).toHaveCount(1)
       await expect(note).toBeVisible()
-      await expect(note).toContainText('這一頁需要開啟 JavaScript 才能用')
-      await expect(note.locator('a').last()).toHaveAttribute('href', '/zh/about')
+      await expect(note).toContainText('我的檔案、結果')
+      await expect(note).toContainText('需要開啟 JavaScript')
       await expect(main.getByText('載入中')).not.toBeVisible()
       await expect(main.getByRole('button')).toHaveCount(0)
     })

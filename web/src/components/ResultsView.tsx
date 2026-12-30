@@ -27,7 +27,7 @@ export default function ResultsView(props: Props) {
   )
 }
 
-/** Hidden without JavaScript, where it would stay for ever (NoScript explains instead). */
+/** Hidden without JavaScript, where it would stay for ever (the layout's note explains instead). */
 function Loading({ t }: { t: Props['t'] }) {
   return <p className="text-subtle [@media(scripting:none)]:hidden">{t.loading}</p>
 }
