@@ -88,6 +88,7 @@ def _register_jobs() -> None:
 
     from collegedata.jobs.openalex import OpenAlexJob
     from collegedata.jobs.scorecard import ScorecardJob
+    from collegedata.jobs.tw_tidy import TwTidyJob
     from collegedata.jobs.uac import UacJob
 
     REGISTRY["hipo"] = lambda: HipoJob()
@@ -96,6 +97,7 @@ def _register_jobs() -> None:
     REGISTRY["scorecard"] = lambda: ScorecardJob()
     REGISTRY["cac_sieve"] = lambda: CacSieveJob()
     REGISTRY["cac_rules"] = lambda: CacRulesJob()
+    REGISTRY["tw_tidy"] = lambda: TwTidyJob()
 
 
 _register_jobs()

@@ -187,3 +187,14 @@ def test_extra_is_only_sent_when_the_page_has_one():
     apcs = requirement_from_page(parse_rules_page((fix / "116_150152.htm").read_text(encoding="utf-8")), "u")
     assert "extra" not in plain  # merging must not clear what the sieve job stored
     assert apcs["extra"] == {"APCS 程式識讀": "3級，倍率 10", "APCS 程式實作": "2級，倍率 10"}
+
+
+def test_combined_subject_multipliers_are_stored_with_the_requirement():
+    from collegedata.jobs.cac_rules import requirement_from_page
+    from collegedata.parsers.cac_rules import parse_rules_page
+    page = parse_rules_page((FIX / "116_004322.htm").read_text(encoding="utf-8"))
+    req = requirement_from_page(page, "u")
+    assert req["combos"] == [{"label": "國英數A社", "multiplier": "10"}]
+    assert req["multipliers"]["英文"] == "3" and req["multipliers"]["學測科目組合"] is None
+    plain = requirement_from_page(parse_rules_page(PAGE), "u")
+    assert plain["combos"] == []          # sent even when empty, so a page that drops its combination clears it

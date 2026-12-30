@@ -520,3 +520,59 @@ def test_time_budget_is_clamped_to_90_minutes(monkeypatch, caplog):
     assert "clamped" in caplog.text
     monkeypatch.setenv("CAC_TIME_BUDGET_MINUTES", "60")
     assert Budget.from_env().time_budget == datetime.timedelta(minutes=60)
+
+
+def _filler(n=19):
+    return [_row(f"0019{i:02d}", f"第{i}學系") for i in range(n)]
+
+def _codes(db, year=2026):
+    return dict(db.execute("""select p.name_zh, q.requirement->>'cac_code' from admission_requirement q
+                              join program p on p.id = q.program_id where q.year = %s""", (year,)).fetchall())
+
+def test_a_name_one_character_off_is_written_to_the_programme_a_text_source_knows(db, httpx_mock):
+    # 土不 is in no vouched name; 土木工程學系 is this school's programme: the row is that programme's
+    _known_program(db, "土木工程學系")
+    _one_school(httpx_mock)
+    r = run_job(_job(max_schools=1, parse=_noisy(0, [_row("001322", "土不工程學系")] + _filler())), db)
+    assert r.status == "success" and r.rows_written == 20
+    assert _codes(db)["土木工程學系"] == "001322"
+    assert db.execute("select count(*) from program where name_zh = '土不工程學系'").fetchone() == (0,)
+
+def test_noisy_image_keeps_a_row_one_character_off_a_known_programme(db, httpx_mock):
+    _known_program(db, "中國文學系")
+    _known_program(db, "土木工程學系")
+    _one_school(httpx_mock)
+    rows = [_row("001012", "中國文學系"), _row("001322", "土不工程學系"), _row("001092", "辣绿凯社彩凯社組")]
+    r = run_job(_job(max_schools=1, parse=_noisy(1, rows)), db)
+    assert r.status == "success" and _written(db) == ["中國文學系", "土木工程學系"]
+
+def test_a_misread_twin_never_takes_the_row_of_the_name_read_right(db, httpx_mock):
+    # the image holds both: the one read right keeps its programme, the twin stays what it was read as
+    _known_program(db, "土木工程學系")
+    _one_school(httpx_mock)
+    rows = [_row("001322", "土木工程學系"), _row("001332", "土不工程學系")] + _filler(18)
+    r = run_job(_job(max_schools=1, parse=_noisy(0, rows)), db)
+    assert r.rows_written == 20
+    assert _codes(db)["土木工程學系"] == "001322" and _codes(db)["土不工程學系"] == "001332"
+
+def test_a_real_department_one_character_from_another_is_written_as_read(db, httpx_mock):
+    _known_program(db, "地質學系")
+    _known_program(db, "物理學系")
+    _known_program(db, "地理環境資源學系", school="國立政治大學")
+    _one_school(httpx_mock)
+    run_job(_job(max_schools=1, parse=_noisy(0, [_row("001112", "地理學系")] + _filler())), db)
+    assert _codes(db)["地理學系"] == "001112" and "地質學系" not in _codes(db)
+
+def test_a_misread_department_name_keeps_each_major_apart(db, httpx_mock):
+    _known_program(db, "音樂學系")
+    _one_school(httpx_mock)
+    rows = [_major("001532", "鋼琴", 19, name="音藥學系"), _major("001532", "聲樂", 8, name="音藥學系")] + _filler(18)
+    run_job(_job(max_schools=1, parse=_noisy(0, rows)), db)
+    assert {"音樂學系(鋼琴)", "音樂學系(聲樂)"} <= set(_codes(db))
+
+def test_a_name_spelled_with_other_brackets_goes_to_the_stored_programme(db, httpx_mock):
+    _known_program(db, "資訊工程學系(APCS組)")
+    _one_school(httpx_mock)
+    run_job(_job(max_schools=1, parse=_noisy(0, [_row("001012", "資訊工程學系APCS組")] + _filler())), db)
+    assert _codes(db)["資訊工程學系(APCS組)"] == "001012"
+    assert db.execute("select count(*) from program where name_zh like '資訊工程學系%'").fetchone() == (1,)

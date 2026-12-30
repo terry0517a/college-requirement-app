@@ -149,3 +149,29 @@ def test_parse_listing_names_reads_the_name_before_each_code():
             "<font color=#FF0000>(056092)</font></b></td><td>6</td></tr>"
             "<tr><td><b>國立臺灣藝術大學 <br>音樂學系 <font color=#FF0000>(056052)</font></b></td></tr>")
     assert parse_listing_names(html) == ["中國音樂學系擦弦組（一）–胡琴", "音樂學系"]
+
+
+def _official(name):
+    return parse_rules_page((FIX / name).read_text(encoding="utf-8"))
+
+def test_a_combined_subject_multiplier_is_kept():
+    # 清華 工學院學士班 (116): the only screening multiplier is on 國文+英文+數學A+自然 together
+    p = _official("116_011352.htm")
+    assert (p.school, p.name) == ("國立清華大學", "工學院學士班")
+    assert [(c.label, c.threshold, c.multiplier) for c in p.combos] == [("國英數A自", None, Decimal("3"))]
+    assert all(v is None for v in p.multipliers.values())
+    assert p.thresholds["自然"] == "頂標" and p.gsat_weights["英文"] == Decimal("1.25")
+
+def test_combined_and_single_subject_multipliers_side_by_side():
+    # 成大 會計學系 (116): 英文 ×3, 數學A ×5, then 國英數A社 ×10
+    p = _official("116_004322.htm")
+    assert p.multipliers["英文"] == Decimal("3") and p.multipliers["數學A"] == Decimal("5")
+    assert [(c.label, c.multiplier) for c in p.combos] == [("國英數A社", Decimal("10"))]
+
+def test_a_combination_of_three_subjects():
+    p = _official("116_005042.htm")      # 東吳 政治學系 (116)
+    assert [(c.label, c.multiplier) for c in p.combos] == [("國英社", Decimal("3"))]
+    assert "國英社" not in p.gsat_weights and p.gsat_weights["社會"] == Decimal("2.00")
+
+def test_a_page_without_a_combination_has_none():
+    assert _official("115_001582.htm").combos == []

@@ -423,3 +423,25 @@ def test_known_misreadings_inside_a_programme_name_are_repaired():
     assert _repair_name("工學院學土班") == "工學院學士班"
     assert _repair_name("數位内容科技學系") == "數位內容科技學系"
     assert _repair_name("會計學系") == "會計學系"
+
+
+@pytest.mark.parametrize("read, right", [
+    ("観光學院學士班(餐旅烘焙組)", "觀光學院學士班(餐旅烘焙組)"),          # 114 中華: 觀 as its Japanese form
+    ("紫荆不分系學土學位程", "紫荊不分系學士學位學程"),                    # 113 中正: 荊 as 荆, 士 as 土, 學 dropped
+    ("光霍與材料科技學系", "光電與材料科技學系"),                          # 113 海洋, 中山, 中華
+    ("觀光學院學士班(觀光曾展組)", "觀光學院學士班(觀光會展組)"),          # 114 中華
+    ("自然生物科技學系生技療癫組", "自然生物科技學系生技療癒組"),          # 113 南華
+    ("護理學系銀鬆智慧照護組", "護理學系銀髮智慧照護組"),                  # 113 亞洲
+    ("地球科粤系", "地球科學系"),                                          # 114 成大
+    ("育計學系", "會計學系"),                                              # 113 成大
+    ("育計資訊學系", "會計資訊學系"),                                      # 113 真理
+])
+def test_misreadings_seen_on_the_113_to_115_images_are_put_right(read, right):
+    from collegedata.parsers.cac_sieve import repair_program_name
+    assert repair_program_name(read) == right
+
+
+@pytest.mark.parametrize("name", ["幼兒教育學系", "體育學系", "教育學系課程與教學組", "電機工程學系", "會計學系"])
+def test_correct_names_pass_through_the_repairs_unchanged(name):
+    from collegedata.parsers.cac_sieve import repair_program_name
+    assert repair_program_name(name) == name

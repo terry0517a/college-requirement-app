@@ -39,3 +39,14 @@ def test_program_map_covers_all_keys_with_valid_fields(db):
     assert list(m) == PROGRAM_KEYS and len(m) == 38
     codes = {r[0] for r in db.execute("select code from field")}
     assert all(v["field_code"] in codes and len(v["cip2"]) == 2 for v in m.values())
+
+
+def test_a_field_offered_through_a_distance_programme_is_still_offered():
+    # The data dictionary: 0 "Program not offered", 1 "Program offered", 2 "Program offered through an
+    # exclusively distance-education program"; the 2-digit group gets 2 as soon as one of its
+    # programmes is distance-only. NYU's computer science and business are coded 2.
+    from collegedata.parsers.scorecard import PROGRAM_PREFIX, parse_school
+    rec = {"id": 193900, "school.name": "New York University", "school.ownership": 2, "school.main_campus": 1,
+           PROGRAM_PREFIX + "computer": 2, PROGRAM_PREFIX + "business_marketing": 2,
+           PROGRAM_PREFIX + "engineering": 1, PROGRAM_PREFIX + "agriculture": 0, PROGRAM_PREFIX + "legal": None}
+    assert parse_school(rec, []).program_keys == ["computer", "engineering", "business_marketing"]

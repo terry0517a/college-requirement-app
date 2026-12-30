@@ -10,6 +10,7 @@ from psycopg.types.json import Jsonb
 
 from collegedata.cac_http import BusyError
 from collegedata.fields import classify_tw_program
+from collegedata.tw_names import match_key
 
 BASE = "https://www.cac.edu.tw"
 DEFAULT_MAX_SCHOOLS = 10
@@ -103,28 +104,70 @@ def record_unit(conn, job, roc_year, school_code, url, status, rows_written, row
 
 
 def upsert_program(conn, inst_id: int, name_zh: str, source_id: int, source_url: str) -> int:
-    return conn.execute(
-        """insert into program (institution_id, name_zh, name_en, field_code, source_id, source_url, fetched_at)
-           values (%s, %s, NULL, %s, %s, %s, now())
-           on conflict (institution_id, name_zh) do update set
-               field_code = excluded.field_code, source_id = excluded.source_id,
-               source_url = excluded.source_url, fetched_at = excluded.fetched_at
-           returning id""",
-        (inst_id, name_zh, classify_tw_program(name_zh), source_id, source_url),
-    ).fetchone()[0]
+    """The school's programme with this name, created when it has none.
+
+    A stored programme whose name differs only in spelling (see tw_names.match_key) is the same
+    programme: it is reused and keeps the name it has, so one programme never becomes two pages.
+    """
+    key = match_key(name_zh)
+    same: int | None = None
+    stored = name_zh
+    for pid, existing in conn.execute(
+            "select id, name_zh from program where institution_id = %s and name_zh is not null order by id",
+            (inst_id,)).fetchall():
+        if existing == name_zh:
+            same, stored = pid, existing
+            break
+        if same is None and match_key(existing) == key:
+            same, stored = pid, existing
+    if same is None:
+        return conn.execute(
+            """insert into program (institution_id, name_zh, name_en, field_code, source_id, source_url, fetched_at)
+               values (%s, %s, NULL, %s, %s, %s, now()) returning id""",
+            (inst_id, name_zh, classify_tw_program(name_zh), source_id, source_url),
+        ).fetchone()[0]
+    conn.execute(
+        "update program set field_code = %s, source_id = %s, source_url = %s, fetched_at = now() where id = %s",
+        (classify_tw_program(stored), source_id, source_url, same),
+    )
+    return same
+
+
+def combine_requirements(stored: dict | None, new: dict) -> dict:
+    """What a programme's requirement of one year holds after `new` arrives on top of `stored`.
+
+    Two sources write this record: the rules page (text) and the screening image (read by OCR).
+    Whatever the rules page states is kept no matter which of the two is written last; what only
+    the other source has is added. The partly-read mark belongs to the image, so each reading of
+    the image sets or clears it.
+    """
+    if stored is None:
+        return new
+    old_sources, new_sources = stored.get("sources") or {}, new.get("sources") or {}
+    text_stays = "rules_page" in old_sources and "rules_page" not in new_sources
+    merged = {**new, **stored} if text_stays else {**stored, **new}
+    if "sieve_image" in new_sources:
+        if new.get("sieve_partial"):
+            merged["sieve_partial"] = True
+        else:
+            merged.pop("sieve_partial", None)
+    merged["sources"] = {**old_sources, **new_sources}
+    return merged
 
 
 def merge_requirement(conn, program_id, year, requirement: dict, source_id, source_url) -> None:
+    row = conn.execute(
+        """select requirement from admission_requirement
+           where program_id = %s and year = %s and pathway = 'tw_apply' for update""",
+        (program_id, year),
+    ).fetchone()
     conn.execute(
         """insert into admission_requirement (program_id, year, pathway, system_code, requirement, source_id, source_url, fetched_at)
            values (%s, %s, 'tw_apply', 'tw_gsat', %s, %s, %s, now())
            on conflict (program_id, year, pathway) do update set
-             requirement = (admission_requirement.requirement || excluded.requirement)
-                           || jsonb_build_object('sources',
-                                coalesce(admission_requirement.requirement->'sources', '{}'::jsonb)
-                                || coalesce(excluded.requirement->'sources', '{}'::jsonb)),
+             requirement = excluded.requirement,
              source_id = excluded.source_id, source_url = excluded.source_url, fetched_at = excluded.fetched_at""",
-        (program_id, year, Jsonb(requirement), source_id, source_url),
+        (program_id, year, Jsonb(combine_requirements(row[0] if row else None, requirement)), source_id, source_url),
     )
 
 

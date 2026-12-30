@@ -312,7 +312,7 @@ OCR_CONFUSIONS = {
     # v5 model: ÷ (113/114 台大) and r (113 台大)
     "star": {"*", "＊", "水", "米", "×", "x", "÷", "r"},
     # the OCR model cannot read 戲 and drops it (prefix match)
-    "name_repairs": {"劇學系": "戲劇學系"},
+    "name_repairs": {"劇學系": "戲劇學系", "育計": "會計"},
     # --- observed with the PP-OCRv5 model on the full 113 and 114 台大 (001) images ---
     # header text only (never data cells): 會 read as 曾; 115 runner (002, 004-009, 011): 數學A's A read as 合
     "header_text": {"社曾": "社會", "數學合": "數學A"},
@@ -330,11 +330,13 @@ OCR_CONFUSIONS = {
     # 歷 (歷史學系) read as the Japanese form 歴
     # ... and other Japanese or simplified forms of a traditional character (113 and 114 images)
     "name_chars": {"歴": "歷", "営": "營", "营": "營", "费": "費", "经": "經", "内": "內", "鹰": "鷹",
-                   "统": "統", "艺": "藝", "舆": "與"},
+                   "统": "統", "艺": "藝", "舆": "與", "観": "觀", "荆": "荊"},
     # look-alike characters inside a word no programme name can contain as read (113 to 115 images):
     # 士 as 土, 會 as 曾, 發 as 髮, 閒 as 間
+    # 電 as 霍, 會 as 曾 (會展), 癒 as 癫, 髮 as 鬆, 學 as 粤 (113 and 114 images of nine schools)
     "name_text": {"學土": "學士", "爵土": "爵士", "社曾": "社會", "曾計": "會計", "髮展": "發展", "開髮": "開發",
-                  "休間": "休閒", "休聞": "休閒", "學繫": "學系"},
+                  "休間": "休閒", "休聞": "休閒", "學繫": "學系", "光霍": "光電", "曾展": "會展", "療癫": "療癒",
+                  "銀鬆": "銀髮", "科粤": "科學", "學位程": "學位學程"},
     # 114 台大: the overflow star read as "-"; a lone ink blob no wider than this x its height is a star
     "star_max_aspect": 1.3,
     # number_dots: a multiplier / min score 2.5 read as 2..5 -> repeated dots collapse (collapse_dots)
@@ -497,6 +499,12 @@ def _repair_name(name: str) -> str:
             log.warning("name repaired: %r -> %r", name, repaired)
             return repaired
     return name
+
+
+def repair_program_name(name: str) -> str:
+    """A programme name with the misreadings listed in OCR_CONFUSIONS put right. Names stored before
+    a misreading was listed are repaired with this by the tidy job."""
+    return _repair_name(name)
 
 
 def _is_star_blob(gray: np.ndarray, y0: int, y1: int, x0: int, x1: int) -> bool:

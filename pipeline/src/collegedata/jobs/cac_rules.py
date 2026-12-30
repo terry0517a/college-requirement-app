@@ -46,6 +46,12 @@ def requirement_from_page(p: RulesPage, page_url: str) -> dict:
         "thresholds": {k: _threshold(k, p.thresholds.get(k)) for k in THRESHOLD_KEYS},
         "multipliers": {k: (str(p.multipliers[k]) if p.multipliers.get(k) is not None else None)
                         for k in MULTIPLIER_KEYS},
+        # lines on several subjects taken together (國英數A自 ×3); always sent, so a page that drops
+        # its combination clears what an earlier fetch stored
+        "combos": [{"label": c.label,
+                    **({"threshold": c.threshold} if c.threshold else {}),
+                    **({"multiplier": str(c.multiplier)} if c.multiplier is not None else {})}
+                   for c in p.combos],
         "stage2": {
             "gsat_weights": {k: str(v) for k, v in p.gsat_weights.items()},
             "stage1_pct": p.stage1_pct,

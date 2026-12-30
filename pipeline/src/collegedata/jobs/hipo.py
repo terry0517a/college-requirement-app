@@ -3,9 +3,10 @@ import httpx
 from collegedata.countries import SUPPORTED
 from collegedata.sources import ensure_source
 
-# Hipo does not serve https (port 443 refuses connections, checked 2026-11-14).
-HIPO_URL = "http://universities.hipolabs.com/search"
-HIPO_COUNTRY_NAMES = {"TW": "Taiwan, Province of China", "US": "United States"}
+# The university list as its maintainers publish it on GitHub, over https. The search API
+# (universities.hipolabs.com) serves the same list but only over plain http, where anyone on the
+# network path could change a school's name or website link.
+HIPO_URL = "https://raw.githubusercontent.com/Hipo/university-domains-list/master/world_universities_and_domains.json"
 
 UPSERT_SQL = """
 insert into institution (country_code, name_en, domain, web_url, source_id, source_url, fetched_at)
@@ -21,8 +22,7 @@ where institution.source_id = excluded.source_id
 
 
 def _safe_web_url(url: str | None) -> str | None:
-    # Hipo is only reachable over plain http, so its payload could be tampered with
-    # in transit. Keep only http(s) links; drop javascript:, data:, etc.
+    # The list is edited by many hands. Keep only http(s) links; drop javascript:, data:, etc.
     if not url:
         return None
     if url.strip().lower().startswith(("http://", "https://")):
@@ -59,11 +59,12 @@ class HipoJob:
         self.client = client
 
     def run(self, conn) -> int:
-        client = self.client or httpx.Client(timeout=30)
+        client = self.client or httpx.Client(timeout=60, follow_redirects=True)
         source_id = ensure_source(conn, "hipo")
-        total = 0
-        for code in SUPPORTED:
-            resp = client.get(HIPO_URL, params={"country": HIPO_COUNTRY_NAMES[code]})
-            resp.raise_for_status()
-            total += upsert_institutions(conn, resp.json(), source_id, str(resp.request.url))
-        return total
+        resp = client.get(HIPO_URL)
+        resp.raise_for_status()
+        records = resp.json()
+        if not isinstance(records, list):
+            raise ValueError(f"unexpected payload from {HIPO_URL}: {type(records).__name__}")
+        wanted = [r for r in records if isinstance(r, dict) and r.get("alpha_two_code") in SUPPORTED]
+        return upsert_institutions(conn, wanted, source_id, HIPO_URL)

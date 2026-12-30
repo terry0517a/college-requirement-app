@@ -1,7 +1,6 @@
 import datetime
 import logging
 import re
-import unicodedata
 from collections import Counter
 
 import httpx
@@ -17,12 +16,15 @@ from collegedata.jobs.uac import UnknownSchoolError, _institution_id, load_schoo
 from collegedata.parsers.cac_rules import find_system_url, parse_listing_names
 from collegedata.parsers.cac_sieve import SieveRow, normalize_program_name, parse_sieve_image
 from collegedata.sources import ensure_source
+from collegedata.tw_names import Vocabulary, match_key, resolve_misread
 
 PATHWAY = "tw_apply"
 # Up to CLEAN_SKIP_RATIO of unreadable rows an image counts as clean and every parsed row is written
 # (except rows that share one name, which would overwrite one another).
 # Above it, up to MAX_SKIP_RATIO, the image is noisy: a row is written only when a text source vouches
 # for its name (see _vouched), so a misread name can never create a programme.
+# In either case a name that is one character away from a programme a text source vouches for at this
+# school is written to that programme (tw_names.resolve_misread).
 CLEAN_SKIP_RATIO = 0.05
 MAX_SKIP_RATIO = 0.5
 TIEBREAK = "同級分超額篩選"
@@ -88,11 +90,6 @@ def _vouched(name: str, known: set[str], bases: set[str], suffixes: set[str]) ->
     return parts is not None and parts[0] in bases and all(g in suffixes for g in parts[1])
 
 
-def _canon(name: str) -> str:
-    """Comparison key for a programme name: NFKC, no whitespace, every dash a hyphen."""
-    return re.sub(r"[\u2010-\u2015\u2212]", "-", re.sub(r"\s+", "", unicodedata.normalize("NFKC", name)))
-
-
 # The column that splits one programme into several rows (a music department has one row per
 # instrument, all with the same code and name). Its value becomes part of the programme name.
 MAJOR_HEADER = "主修"
@@ -116,12 +113,20 @@ def row_major(r: SieveRow) -> str | None:
     return None
 
 
-def program_name(r: SieveRow, official: dict[str, str] | None = None) -> str:
-    """The programme name a row is written under. A name on the school's official list of that year
-    is spelled as the list spells it (the image differs in dashes at most)."""
-    listed = (official or {}).get(_canon(r.name))
-    name, major = normalize_program_name(listed or r.name, r.gender), row_major(r)
+def plain_name(r: SieveRow, official: dict[str, str] | None = None) -> str:
+    """The row's programme name without its major. A name on the school's official list of that year
+    is spelled as the list spells it (the image differs in dashes and brackets at most)."""
+    listed = (official or {}).get(match_key(r.name))
+    return normalize_program_name(listed or r.name, r.gender)
+
+
+def with_major(name: str, major: str | None) -> str:
     return f"{name}({major})" if major else name
+
+
+def program_name(r: SieveRow, official: dict[str, str] | None = None) -> str:
+    """The programme name a row is written under."""
+    return with_major(plain_name(r, official), row_major(r))
 
 
 def requirement_from_row(r: SieveRow, image_url: str, partial: bool = False) -> dict:
@@ -154,16 +159,21 @@ class CacSieveJob:
         self.parse = parse
         self.budget = budget
         self._suffixes: set[str] | None = None
+        self._vocabulary: Vocabulary | None = None
         self._systems: dict[int, str | None] = {}
         self._listings: dict[tuple[int, str], dict[str, str]] = {}
 
-    def _known_suffixes(self, conn) -> set[str]:
-        if self._suffixes is None:
-            self._suffixes = {g for (n,) in conn.execute(ALL_KNOWN_NAMES_SQL, (PATHWAY,)) for g in _GROUP.findall(n)}
-        return self._suffixes
+    def _vouched_names(self, conn) -> tuple[set[str], Vocabulary]:
+        """What the text sources of every school say, read once per run: the parenthesised groups in
+        their names, and the pairs of neighbouring characters those names are made of."""
+        if self._suffixes is None or self._vocabulary is None:
+            names = [n for (n,) in conn.execute(ALL_KNOWN_NAMES_SQL, (PATHWAY,))]
+            self._suffixes = {g for n in names for g in _GROUP.findall(n)}
+            self._vocabulary = Vocabulary(names)
+        return self._suffixes, self._vocabulary
 
     def _official_names(self, roc: int, code: str) -> dict[str, str]:
-        """The school's programme names on CAC's own listings, keyed by _canon: the image's year and
+        """The school's programme names on CAC's own listings, keyed by match_key: the image's year and
         the LIST_YEARS_AHEAD years after it, since CAC takes a listing offline after about two years
         and most names outlive a year. A listing is text, so it vouches for a name the image shows."""
         names: dict[str, str] = {}
@@ -191,7 +201,7 @@ class CacSieveJob:
         except httpx.HTTPError as e:
             log.warning("CAC sieve %s/%s: official programme list not read: %s", roc, code, e)
             return {}
-        self._listings[roc, code] = {_canon(n): n for n in names}
+        self._listings[roc, code] = {match_key(n): n for n in names}
         return self._listings[roc, code]
 
     def run(self, conn) -> int:
@@ -240,20 +250,31 @@ class CacSieveJob:
         partial = ratio > CLEAN_SKIP_RATIO
         year = roc + 1911
         skipped = res.rows_skipped
-        official: dict[str, str] = {}
-        if partial:
-            official = self._official_names(roc, code)
-            inst_id = _institution_id(conn, cache, school_zh, school_map, source_id, url)
-            known = {n for (n,) in conn.execute(KNOWN_NAMES_SQL, (inst_id, PATHWAY))}
-            bases = known | {n.partition("(")[0] for n in known}
-            suffixes = self._known_suffixes(conn)
-        named = [(r, program_name(r, official)) for r in res.rows]
+        official = self._official_names(roc, code) if partial else {}
+        inst_id = _institution_id(conn, cache, school_zh, school_map, source_id, url)
+        known = {n for (n,) in conn.execute(KNOWN_NAMES_SQL, (inst_id, PATHWAY))}
+        bases = known | {n.partition("(")[0] for n in known}
+        suffixes, vocabulary = self._vouched_names(conn)
+        plains = [plain_name(r, official) for r in res.rows]
+        majors = [row_major(r) for r in res.rows]
+        # A name no text source of this school knows, one character from one it does know, is that
+        # programme read wrong, unless the right name is itself a row of this image.
+        anchors = {match_key(n): n for n in known}
+        taken = Counter(match_key(with_major(n, m)) for n, m in zip(plains, majors))
+        for i, (r, n) in enumerate(zip(res.rows, plains)):
+            if match_key(n) in anchors or match_key(r.name) in official:
+                continue
+            hit = resolve_misread(match_key(n), anchors, vocabulary)
+            if hit is None or taken[match_key(with_major(anchors[hit], majors[i]))]:
+                continue
+            log.warning("CAC sieve %s/%s: %r taken as %r (one character read wrong)", roc, code, n, anchors[hit])
+            taken[match_key(with_major(anchors[hit], majors[i]))] += 1
+            plains[i] = anchors[hit]
+        named = [(r, with_major(n, m)) for r, n, m in zip(res.rows, plains, majors)]
         seen = Counter(n for _, n in named)
         rows = []
-        for r, n in named:
-            major = row_major(r)
-            plain = normalize_program_name(r.name, r.gender)
-            listed = _canon(r.name) in official
+        for (r, n), plain, major in zip(named, plains, majors):
+            listed = match_key(r.name) in official
             if partial and not ((listed or _vouched(plain, known, bases, suffixes))
                                 and (major is None or major in KNOWN_MAJORS)):
                 log.warning("CAC sieve %s/%s: noisy image, unknown name not written: %r", roc, code, n)
@@ -268,7 +289,6 @@ class CacSieveJob:
                 res.rows_skipped)
         count = 0
         for r, n in rows:
-            inst_id = _institution_id(conn, cache, school_zh, school_map, source_id, url)
             pid = upsert_program(conn, inst_id, n, source_id, url)
             merge_requirement(conn, pid, year, requirement_from_row(r, url, partial), source_id, url)
             conn.execute(

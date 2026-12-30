@@ -20,6 +20,14 @@ class Stage2Item:
 
 
 @dataclass
+class Combo:
+    """A first-stage line on several subjects taken together, e.g. 國英數A自 (their summed levels)."""
+    label: str
+    threshold: str | None
+    multiplier: Decimal | None
+
+
+@dataclass
 class RulesPage:
     cac_code: str
     school: str
@@ -39,6 +47,7 @@ class RulesPage:
     website: str | None
     overflow_rule: str | None
     extra: dict[str, str] = field(default_factory=dict)
+    combos: list[Combo] = field(default_factory=list)
 
 
 def find_system_url(query_html: str, roc: int) -> str | None:
@@ -201,6 +210,7 @@ def parse_rules_page(html: str) -> RulesPage:
     tiebreak: list[str] = []
     stage1_pct = None
     extra: dict[str, str] = {}
+    combos: list[Combo] = []
     if g3:
         subjects, thr_lines, mul_lines, wts, pct_cell, names, item_thr, item_pct = (
             _lines(inner, keep_blank=True) for _, inner in g3[:8]
@@ -208,11 +218,16 @@ def parse_rules_page(html: str) -> RulesPage:
         if not (len(subjects) == len(thr_lines) == len(mul_lines) == len(wts)):
             raise ValueError("misaligned first-stage cells")
         for k, subj in enumerate(subjects):
+            level = thr_lines[k] if thr_lines[k] not in ("", "--") else None
+            multiplier = _dec(mul_lines[k]) if mul_lines[k] not in ("", "--") else None
             if subj not in thresholds:
+                # not one subject but several taken together; the line still screens applicants
+                if subj not in ("", "--") and (level is not None or multiplier is not None):
+                    combos.append(Combo(subj, level, multiplier))
                 continue
-            if thr_lines[k] not in ("", "--"):
-                thresholds[subj] = thr_lines[k]
-            multipliers[subj] = _dec(mul_lines[k]) if mul_lines[k] not in ("", "--") else None
+            if level is not None:
+                thresholds[subj] = level
+            multipliers[subj] = multiplier
             if wts[k].startswith("*"):
                 w = _dec(wts[k])
                 if w is not None:
@@ -281,4 +296,5 @@ def parse_rules_page(html: str) -> RulesPage:
         website=website,
         overflow_rule=_multiline(labeled["同級分(分數)超額篩選方式"]) or None if "同級分(分數)超額篩選方式" in labeled else None,
         extra=extra,
+        combos=combos,
     )

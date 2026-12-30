@@ -17,10 +17,20 @@ def test_country_and_domain_mapping(db):
     row = db.execute("select country_code, name_en, domain, web_url from institution where domain='ntu.edu.tw'").fetchone()
     assert row == ("TW", "National Taiwan University", "ntu.edu.tw", "http://www.ntu.edu.tw/")
 
-def test_job_fetches_each_supported_country(db, httpx_mock):
-    httpx_mock.add_response(url=re.compile(r"http://universities\.hipolabs\.com/search\?country=Taiwan.*"), json=[r for r in FIX if r["alpha_two_code"]=="TW"])
-    httpx_mock.add_response(url=re.compile(r"http://universities\.hipolabs\.com/search\?country=United.*"), json=[r for r in FIX if r["alpha_two_code"]=="US"])
+def test_job_reads_the_list_over_https_and_keeps_supported_countries(db, httpx_mock):
+    # one file with every country, served by GitHub over https (the API host only speaks plain http)
+    from collegedata.jobs.hipo import HIPO_URL
+    assert HIPO_URL.startswith("https://raw.githubusercontent.com/Hipo/university-domains-list/")
+    other = {"alpha_two_code": "JP", "name": "Somewhere University", "domains": ["somewhere.ac.jp"], "web_pages": ["https://www.somewhere.ac.jp/"]}
+    httpx_mock.add_response(url=HIPO_URL, json=FIX + [other])
     assert run_job(HipoJob(client=httpx.Client()), db).rows_written == 3
+    assert db.execute("select count(*) from institution where country_code not in ('TW', 'US')").fetchone() == (0,)
+    assert db.execute("select distinct source_url from institution").fetchall() == [(HIPO_URL,)]
+
+def test_a_list_that_is_not_a_list_fails_the_job(db, httpx_mock):
+    from collegedata.jobs.hipo import HIPO_URL
+    httpx_mock.add_response(url=HIPO_URL, json={"message": "Not Found"}, is_reusable=True)
+    assert run_job(HipoJob(client=httpx.Client()), db).status == "failed"
 
 def test_does_not_overwrite_rows_owned_by_other_sources(db):
     hipo = ensure_source(db, "hipo"); sc = ensure_source(db, "scorecard")
@@ -32,7 +42,7 @@ def test_does_not_overwrite_rows_owned_by_other_sources(db):
     assert db.execute("select source_url from institution where domain='ntu.edu.tw'").fetchone()[0] == "http://y"
 
 def test_drops_non_http_web_urls(db):
-    # Hipo has no https endpoint, so treat its payload as untrusted: only keep http(s) links.
+    # the list is edited by many hands: only http(s) links are kept
     sid = ensure_source(db, "hipo")
     recs = [
         {"alpha_two_code": "TW", "name": "Evil U", "domains": ["evil.edu.tw"], "web_pages": ["javascript:alert(1)"]},

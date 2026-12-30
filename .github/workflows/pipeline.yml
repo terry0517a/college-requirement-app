@@ -21,6 +21,7 @@ on:
           - scorecard
           - cac_sieve
           - cac_rules
+          - tw_tidy
       max_schools:
         description: "cac jobs only: schools per run (default 10)"
         type: string
@@ -29,6 +30,11 @@ on:
         description: "cac jobs only: minutes before the run stops starting new schools (default 75, max 90)"
         type: string
         required: false
+      dry_run:
+        description: "tw_tidy only: log what would be joined, renamed or removed and change nothing"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   issues: write
@@ -70,8 +76,9 @@ jobs:
       - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
       - name: Install dependencies
         working-directory: pipeline
-        run: uv sync
+        run: uv sync --locked
       - name: Run pipeline job
+        id: run
         working-directory: pipeline
         env:
           JOB: ${{ steps.job.outputs.job }}
@@ -80,7 +87,17 @@ jobs:
           SCORECARD_API_KEY: ${{ secrets.SCORECARD_API_KEY }}
           CAC_MAX_SCHOOLS: ${{ github.event.inputs.max_schools }}
           CAC_TIME_BUDGET_MINUTES: ${{ github.event.inputs.time_budget_minutes }}
+          TW_TIDY_DRY_RUN: ${{ github.event.inputs.dry_run }}
         run: uv run collegedata run "$JOB"
+      # The three Taiwanese sources spell one programme in several ways, and a name read off an image
+      # can be one character wrong. Join what they wrote into one row per programme (also after a
+      # failed run, which keeps the schools it finished).
+      - name: Tidy programme names
+        if: ${{ !cancelled() && steps.run.conclusion != 'skipped' && contains(fromJSON('["uac", "cac_sieve", "cac_rules"]'), steps.job.outputs.job) }}
+        working-directory: pipeline
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: uv run collegedata run tw_tidy
       - name: Open issue on failure
         if: failure()
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0

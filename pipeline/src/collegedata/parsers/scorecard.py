@@ -26,6 +26,10 @@ YEAR_FIELDS = [
     "earnings.10_yrs_after_entry.median",
 ]
 PROGRAM_PREFIX = "latest.academics.program.bachelors."
+# The data dictionary's values for a programme field: 0 not offered, 1 offered, 2 "offered through an
+# exclusively distance-education program". A 2-digit group gets 2 as soon as one of its programmes is
+# distance-only, so 2 is an offered field too (New York University's computer science is coded 2).
+OFFERED = (1, 2)
 
 
 def load_program_map() -> dict[str, dict]:
@@ -126,6 +130,6 @@ def parse_school(rec: dict, years: list[int]) -> School:
         web_url=web_url,
         control="public" if rec.get("school.ownership") == 1 else "private",
         main_campus=rec.get("school.main_campus") == 1,
-        program_keys=[k for k in PROGRAM_KEYS if rec.get(f"{PROGRAM_PREFIX}{k}") == 1],
+        program_keys=[k for k in PROGRAM_KEYS if rec.get(f"{PROGRAM_PREFIX}{k}") in OFFERED],
         years=[_year_stats(rec, y) for y in years],
     )
