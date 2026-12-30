@@ -32,8 +32,13 @@ test('US item uses school-level data, has tuition, strengths and url-bearing sou
   expect(series(us.admission)[0]).toEqual({ year: 2024, rate: 0.0361 })
   expect(us.tuition).not.toBeNull()
   expect(us.sources.length).toBeGreaterThan(0)
-  for (const s of [...us.sources, ...tw.sources]) expect(s).toEqual({ name: expect.any(String), url: expect.any(String), fetchedAt: expect.any(String) })
-  expect(new Set(tw.sources.map((s) => `${s.name}\n${s.url}`)).size).toBe(tw.sources.length)
+  for (const s of [...us.sources, ...tw.sources]) expect(s).toMatchObject({ name: expect.any(String), url: expect.any(String), fetchedAt: expect.any(String) })
+  // every block says which source and year it came from, each once
+  expect(new Set(tw.sources.map((s) => `${s.url}\n${s.topic}\n${s.year}`)).size).toBe(tw.sources.length)
+  expect(tw.sources.map((s) => [s.topic, s.year])).toEqual([
+    ['program', null], ['requirement', 2026], ['admission', 2026], ['admission', 2025], ['admission', 2024], ['strengths', null],
+  ])
+  expect(us.sources.filter((s) => s.topic === 'tuition').map((s) => s.year)).toEqual([2024])
   expect(tw.topStrengthFields.length).toBeLessThanOrEqual(3)
   expect(tw.requirementSummary).toMatchObject({ kind: 'tw_apply', year: 2026 })
 })
@@ -67,4 +72,9 @@ test('US requirementSummary skips a newer year that has no SAT/ACT data', async 
 test('caseCount: TW program counts its public cases, US program counts the whole school', async () => {
   const items = await getCompareItems([101, 102, 1002])
   expect(items.map((i) => [i.programId, i.caseCount])).toEqual([[101, 1], [102, 0], [1002, 1]])
+})
+
+test('a whole-school US entry is marked, a US or Taiwan programme is not', async () => {
+  const items = await getCompareItems([1001, 1002, 101])
+  expect(items.map((i) => i.wholeSchool)).toEqual([true, false, false])
 })

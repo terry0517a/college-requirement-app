@@ -14,3 +14,8 @@ export function parseCompareIds(raw: string | string[] | undefined): number[] {
   }
   return out
 }
+
+/** Address of the comparison of these ids. An empty set keeps "?ids=", which means "cleared", not "open my stored list". */
+export function compareHref(locale: string, ids: number[]): string {
+  return `/${locale}/compare?ids=${ids.join(',')}`
+}

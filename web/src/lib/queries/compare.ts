@@ -1,16 +1,18 @@
 import 'server-only'
 import { sql } from '@/db/client'
 import type { SieveStep } from '@/db/types'
+import type { CompareSource } from '@/lib/compare-view'
 import { countCasesForInstitution, countCasesForPrograms } from './cases'
 import { getProgram, toNum } from './program'
 
 type Range = { p25: number; p75: number } | null
-type Prov = { name: string; url: string; fetchedAt: string }
 
 export type CompareItem = {
   programId: number
   programNameZh: string | null
   programNameEn: string | null
+  /** US only: stands for the school as a whole, not for one field. */
+  wholeSchool: boolean
   institution: {
     id: number
     country: 'TW' | 'US'
@@ -29,7 +31,7 @@ export type CompareItem = {
     | null
   tuition: { year: number; local: number | null; outOfState: number | null; currency: string } | null
   topStrengthFields: string[]
-  sources: Prov[]
+  sources: CompareSource[]
   caseCount: number
 }
 
@@ -79,33 +81,35 @@ async function getCompareItem(id: number): Promise<CompareItem | null> {
 
   let requirementSummary: CompareItem['requirementSummary'] = null
   let admission: CompareItem['admission'] = null
-  const provs: Prov[] = [{ ...d.program.source, fetchedAt: d.program.fetchedAt }]
+  const provs: CompareSource[] = [{ ...d.program.source, fetchedAt: d.program.fetchedAt, topic: 'program', year: null }]
 
   if (d.institution.country === 'US') {
     const y = d.us?.years.find((x) => x.sat?.total || x.act?.composite)
     if (y) requirementSummary = { kind: 'us_sat', year: y.year, satTotal: y.sat?.total ?? null, act: y.act?.composite ?? null }
     if (d.us && d.us.years.length) {
       admission = { kind: 'us_rate', series: d.us.years.map((x) => ({ year: x.year, rate: x.admissionRate })) }
-      provs.push(...d.us.sources)
+      for (const x of d.us.sources) provs.push({ ...x, topic: 'admission', year: null })
+      // With several addresses it is not known which one holds the SAT/ACT year.
+      if (y && d.us.sources.length === 1) provs.push({ ...d.us.sources[0], topic: 'requirement', year: y.year })
     }
   } else {
     const s = d.twSieve[0]
     if (s) {
       requirementSummary = { kind: 'tw_apply', year: s.year, sieve: s.steps.map((x) => ({ ...x, min_score: toNum(x.min_score) })) }
-      provs.push({ ...s.source, fetchedAt: s.fetchedAt })
+      provs.push({ ...s.source, fetchedAt: s.fetchedAt, topic: 'requirement', year: s.year })
     }
     if (d.twDistribution.length) {
       admission = { kind: 'tw_distribution', series: d.twDistribution.map((x) => ({ year: x.year, minScore: x.minScore })) }
-      for (const x of d.twDistribution) provs.push({ ...x.source, fetchedAt: x.fetchedAt })
+      for (const x of d.twDistribution) provs.push({ ...x.source, fetchedAt: x.fetchedAt, topic: 'admission', year: x.year })
     }
   }
-  for (const r of costSrc) provs.push({ name: r.name, url: r.url, fetchedAt: iso(r.fetched_at) })
-  if (strSrc) provs.push({ name: strSrc.name, url: strSrc.url, fetchedAt: iso(strSrc.fetched_at) })
+  for (const r of costSrc) provs.push({ name: r.name, url: r.url, fetchedAt: iso(r.fetched_at), topic: 'tuition', year: cost.year })
+  if (strSrc) provs.push({ name: strSrc.name, url: strSrc.url, fetchedAt: iso(strSrc.fetched_at), topic: 'strengths', year: null })
 
-  // one entry per distinct (name, url), keeping the latest fetch time
-  const m = new Map<string, Prov>()
+  // one entry per distinct address and use, keeping the latest fetch time
+  const m = new Map<string, CompareSource>()
   for (const p of provs) {
-    const k = `${p.name}\n${p.url}`
+    const k = `${p.name}\n${p.url}\n${p.topic}\n${p.year}`
     const cur = m.get(k)
     if (!cur || p.fetchedAt > cur.fetchedAt) m.set(k, p)
   }
@@ -120,6 +124,7 @@ async function getCompareItem(id: number): Promise<CompareItem | null> {
     programId: d.program.id,
     programNameZh: d.program.nameZh,
     programNameEn: d.program.nameEn,
+    wholeSchool: d.institution.country === 'US' && d.program.code === 'all',
     institution: {
       id: instId,
       country: d.institution.country,
