@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test'
 
-const cards = (page: import('@playwright/test').Page) => page.locator('main ul > li')
+const cards = (page: import('@playwright/test').Page) => page.locator('main ul > li:has(h2)')
 
 test('keyword 資訊工程 matches only NTU', async ({ page }) => {
   await page.goto('/zh/explore?q=' + encodeURIComponent('資訊工程'))

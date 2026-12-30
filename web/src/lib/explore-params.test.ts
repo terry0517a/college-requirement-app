@@ -25,3 +25,11 @@ test('toQueryString omits defaults', () => {
   expect(toQueryString(parseExploreParams({ region: 'us' }, F), { page: 2 })).toBe('region=us&page=2')
   expect(toQueryString(parseExploreParams({ q: 'a b&c' }, F))).toBe('q=a+b%26c')
 })
+test('control characters are stripped from q', () => {
+  expect(parseExploreParams({ q: 'a\0b' }, F).q).toBe('ab')
+  expect(parseExploreParams({ q: '\0' }, F).q).toBeNull()
+})
+test('tuition and size do not apply to Taiwan', () => {
+  expect(parseExploreParams({ region: 'tw', maxTuition: '40000', size: 'large' }, F))
+    .toMatchObject({ region: 'tw', maxTuition: null, size: null })
+})

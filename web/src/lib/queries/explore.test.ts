@@ -47,6 +47,11 @@ test('items carry source and fetch time; no programs matched without q/field', a
   expect(s.matchedPrograms).toEqual([])
   expect(s.programCount).toBe(3)
   expect(s.studentSize).toBe(7554)
-  expect(s.source.name).toBe('College Scorecard (U.S. Department of Education)')
-  expect(s.fetchedAt).toBe('2026-10-30T03:00:00.000Z')
+  expect(s.sources).toEqual([
+    {
+      name: 'College Scorecard (U.S. Department of Education)',
+      url: 'https://collegescorecard.ed.gov/school/?243744',
+      fetchedAt: '2026-10-30T03:00:00.000Z',
+    },
+  ])
 })

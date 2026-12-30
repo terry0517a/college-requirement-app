@@ -1,5 +1,8 @@
 import 'server-only'
 import { sql } from '@/db/client'
+import { planSearch, type SchoolTerm } from '../search/parse'
+import { aliasOrder, schoolMatch, schoolRank } from '../search/sql'
+import { cleanQuery } from '../search/text'
 
 // Schools a case can be filed under: Taiwan and US institutions only. Taiwan schools
 // carry their programs (a case must name one when the school has any); US schools
@@ -15,8 +18,6 @@ export type CaseTarget = {
 
 const MAX_RESULTS = 10
 const MAX_QUERY = 100
-
-const escapeLike = (s: string) => s.replace(/[\\%_]/g, '\\$&')
 
 type Row = { id: number; country_code: 'TW' | 'US'; name_zh: string | null; name_en: string | null }
 
@@ -42,23 +43,26 @@ async function withPrograms(rows: Row[]): Promise<CaseTarget[]> {
   }))
 }
 
-/** Case-insensitive substring match on the Chinese or English name; 臺 and 台 match each other. */
-export async function searchCaseTargets(raw: string): Promise<CaseTarget[]> {
-  const q = [...raw.normalize('NFKC').trim()].slice(0, MAX_QUERY).join('')
-  if ([...q].length < 2) return []
-  const norm = q.replaceAll('臺', '台')
-  const like = `%${escapeLike(norm)}%`
-  const prefix = `${escapeLike(norm)}%`
-  const rows = await sql<Row[]>`
+const findSchools = (t: SchoolTerm) => sql<Row[]>`
     select i.id, i.country_code, i.name_zh, i.name_en
     from institution i
-    where i.country_code in ('TW', 'US')
-      and (translate(i.name_zh, '臺', '台') ilike ${like} escape '\\' or i.name_en ilike ${like} escape '\\')
-    order by
-      case when translate(i.name_zh, '臺', '台') ilike ${prefix} escape '\\' or i.name_en ilike ${prefix} escape '\\'
-        then 0 else 1 end,
-      length(coalesce(i.name_zh, i.name_en)), i.id
+    where i.country_code in ('TW', 'US') and ${schoolMatch(t)}
+    order by ${schoolRank(t)},
+      exists (select 1 from program pr where pr.institution_id = i.id) desc,
+      ${aliasOrder(t)}, length(coalesce(i.name_zh, i.name_en)), i.id
     limit ${MAX_RESULTS}`
+
+/** Same short names and name matching as the Explore page, schools only. */
+export async function searchCaseTargets(raw: string): Promise<CaseTarget[]> {
+  const q = cleanQuery(raw, MAX_QUERY)
+  if ([...q].length < 2) return []
+  const plan = planSearch(q)
+  let rows = await findSchools(plan.school)
+  // 成大電機: the programme is picked in its own field, so only the school part matters here.
+  for (const s of plan.splits) {
+    if (rows.length > 0) break
+    rows = await findSchools(s.school)
+  }
   return withPrograms([...rows])
 }
 

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { searchFixtures } from '../../../tests/search-fixtures'
 import { getCaseTarget, searchCaseTargets } from './case-targets'
 
 test('a query shorter than 2 characters returns nothing', async () => {
@@ -34,4 +35,24 @@ test('getCaseTarget returns one TW or US school by id', async () => {
   expect(await getCaseTarget(10)).toMatchObject({ institutionId: 10, country: 'US', programs: [] })
   expect(await getCaseTarget(3)).toMatchObject({ institutionId: 3, country: 'TW', programs: [] })
   expect(await getCaseTarget(999999)).toBeNull()
+})
+
+describe('short names', () => {
+  const fixtures = searchFixtures()
+  beforeAll(() => fixtures.insert())
+  afterAll(() => fixtures.remove())
+  const first = async (q: string) => (await searchCaseTargets(q))[0]?.institutionId
+
+  test('the school picker knows them too, and ranks them first', async () => {
+    for (const [q, id] of [['台大', 1], ['臺大', 1], ['清大', 7001], ['師大', 7003], ['MIT', 7101], ['NTU', 1]] as const) {
+      expect(await first(q), q).toBe(id)
+    }
+    expect((await searchCaseTargets('MIT')).map((t) => t.institutionId)).toEqual([7101])
+  })
+  test('a programme typed after the school still finds the school', async () => {
+    expect((await searchCaseTargets('成大電機')).map((t) => t.institutionId)).toEqual([7002])
+  })
+  test('control characters do not reach the database', async () => {
+    expect((await searchCaseTargets('stan\0ford')).map((t) => t.institutionId)).toEqual([10])
+  })
 })

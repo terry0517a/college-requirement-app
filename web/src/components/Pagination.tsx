@@ -22,14 +22,20 @@ export default function Pagination({
   if (pages <= 1 && !pastEnd) return null
   const href = hrefFor
   const t = dict.explore
-  const cls = 'btn-ghost px-3 py-1'
+  const cls = 'btn-ghost min-h-11 px-4 py-1 lg:min-h-9 lg:px-3'
+  // Asked for a page that does not exist: one way back, and no "page 500 of 83".
+  if (pastEnd) {
+    return (
+      <nav aria-label={label ?? t.pagination} className="text-sm">
+        <Link href={href(pages)} prefetch={false} className={cls}>
+          {t.lastPage.replace('{page}', String(pages))}
+        </Link>
+      </nav>
+    )
+  }
   return (
     <nav aria-label={label ?? t.pagination} className="flex flex-wrap items-center justify-between gap-2 text-sm">
-      {pastEnd ? (
-        <Link href={href(pages)} prefetch={false} className={cls}>
-          {t.page.replace('{page}', String(pages)).replace('{pages}', String(pages))}
-        </Link>
-      ) : params.page > 1 ? (
+      {params.page > 1 ? (
         <Link href={href(params.page - 1)} prefetch={false} className={cls} rel="prev">
           {t.prev}
         </Link>

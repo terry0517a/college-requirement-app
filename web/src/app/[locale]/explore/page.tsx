@@ -3,9 +3,11 @@ import { Suspense } from 'react'
 import { notFound } from 'next/navigation'
 import { hasLocale, type Locale } from '@/i18n/config'
 import { getDictionary, type Dictionary } from '@/i18n/dictionaries'
-import { parseExploreParams, toQueryString } from '@/lib/explore-params'
+import { hasIgnoredUsFilters, parseExploreParams, toQueryString, type ExploreParams } from '@/lib/explore-params'
+import { planSearch } from '@/lib/search/parse'
 import { getFields, searchInstitutionsCached } from '@/lib/data'
 import ExploreFilters from '@/components/ExploreFilters'
+import ExploreEmpty, { NO_FILTERS, WITHOUT, type EmptyReason, type FilterKey } from '@/components/ExploreEmpty'
 import InstitutionCard from '@/components/InstitutionCard'
 import Pagination from '@/components/Pagination'
 
@@ -32,6 +34,45 @@ export default async function ExplorePage({ params, searchParams }: PageProps<'/
   )
 }
 
+const search = (p: ExploreParams, locale: Locale) =>
+  searchInstitutionsCached(p.q, p.region, p.field, p.control, p.maxTuition, p.size, p.page, locale)
+
+/** Runs only when nothing was found: which filter is in the way, or which part of the keyword. */
+async function whyEmpty(
+  params: ExploreParams,
+  fields: { code: string; name_zh: string; name_en: string }[],
+  locale: Locale,
+  dict: Dictionary,
+): Promise<EmptyReason> {
+  const t = dict.explore
+  const field = fields.find((f) => f.code === params.field)
+  const sep = locale === 'zh' ? '：' : ': '
+  const labels: Record<FilterKey, string | null> = {
+    region: params.region === 'all' ? null : dict.region.label + sep + dict.region[params.region],
+    field: field ? t.field + sep + (locale === 'zh' ? field.name_zh : field.name_en) : null,
+    control: params.control && t.control + sep + t[params.control],
+    maxTuition: params.maxTuition === null ? null : t.maxTuition + sep + params.maxTuition.toLocaleString(),
+    size: params.size && t.size + sep + t[params.size],
+  }
+  const active = (Object.keys(labels) as FilterKey[]).filter((k) => labels[k] !== null)
+  const count = async (o: Partial<ExploreParams>) => (await search({ ...params, page: 1, ...o }, locale)).total
+  const [allFilters, ...totals] = await Promise.all([
+    active.length > 0 ? count(NO_FILTERS) : 0,
+    ...active.map((k) => count(WITHOUT[k])),
+  ])
+  const reason: EmptyReason = {
+    allFilters,
+    filters: active.map((key, i) => ({ key, label: labels[key]!, total: totals[i] })).filter((f) => f.total > 0),
+    school: null,
+  }
+  if (allFilters > 0 || !params.q) return reason
+  for (const q of new Set(planSearch(params.q).splits.map((s) => s.schoolText))) {
+    const total = await count({ q })
+    if (total > 0) return { ...reason, school: { q, total } }
+  }
+  return reason
+}
+
 // The filter form lives inside the boundary too: its defaults come from searchParams.
 async function Results({
   locale,
@@ -43,23 +84,20 @@ async function Results({
   searchParams: PageProps<'/[locale]/explore'>['searchParams']
 }) {
   const fields = await getFields()
-  const params = parseExploreParams(await searchParams, fields.map((f) => f.code))
-  const { total, items } = await searchInstitutionsCached(
-    params.q,
-    params.region,
-    params.field,
-    params.control,
-    params.maxTuition,
-    params.size,
-    params.page,
-    locale,
-  )
+  const raw = await searchParams
+  const params = parseExploreParams(raw, fields.map((f) => f.code))
+  const { total, page, items } = await search(params, locale)
   return (
     <>
       <ExploreFilters params={params} fields={fields} locale={locale} dict={dict} />
-      <p className="text-sm text-subtle">{dict.explore.total.replace('{n}', total.toLocaleString())}</p>
+      {/* The form submits to #results. The margin keeps the page at the top when the count is
+          already in view, and scrolls just past an unfolded filter panel when it is not. */}
+      <div id="results" className="scroll-mt-80 space-y-1 text-sm text-subtle">
+        <p>{dict.explore.total.replace('{n}', total.toLocaleString())}</p>
+        {hasIgnoredUsFilters(raw) && <p>{dict.explore.usOnlyIgnored}</p>}
+      </div>
       {items.length === 0 ? (
-        <p>{dict.explore.empty}</p>
+        <ExploreEmpty params={params} reason={await whyEmpty(params, fields, locale, dict)} locale={locale} dict={dict} />
       ) : (
         <ul className="grid gap-x-12 md:grid-cols-2">
           {items.map((item) => (
@@ -68,11 +106,11 @@ async function Results({
         </ul>
       )}
       <Pagination
-        params={params}
+        params={{ page }}
         total={total}
         dict={dict}
-        hrefFor={(page) => {
-          const qs = toQueryString(params, { page })
+        hrefFor={(n) => {
+          const qs = toQueryString(params, { page: n })
           return `/${locale}/explore${qs ? `?${qs}` : ''}`
         }}
       />

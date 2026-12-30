@@ -1,5 +1,6 @@
 import { cacheLife, cacheTag } from 'next/cache'
 import { parseId } from '@/lib/ids'
+import { cleanQuery } from '@/lib/search/text'
 import { getCaseTarget, searchCaseTargets, type CaseTarget } from '@/lib/queries/case-targets'
 
 // School/program search for the case form. ?q=<name> (at most 10 schools) or ?id=<institutionId>.
@@ -28,9 +29,8 @@ export async function GET(request: Request) {
     body = id === null ? [] : await byId(id)
   } else {
     // Normalised here so equivalent queries share one cache entry.
-    const q = (params.get('q') ?? '').normalize('NFKC').trim()
-    const q100 = [...q].slice(0, 100).join('')
-    body = [...q100].length < 2 ? [] : await search(q100)
+    const q = cleanQuery((params.get('q') ?? '').normalize('NFKC'), 100)
+    body = [...q].length < 2 ? [] : await search(q)
   }
   return Response.json(body, { headers: { 'Cache-Control': 'public, max-age=300' } })
 }
