@@ -7,10 +7,11 @@ import { normalizeIpForLongTerm } from '@/lib/server/client-info'
 import { rateLimitCount, rateLimitHit } from '@/lib/server/rate-limit'
 import { taipeiDay } from '@/lib/server/taipei-time'
 import { contentHash, moderate, type Target } from './moderate'
+import { statusForNewCase } from './review'
 import type { CaseInput, FieldError, RejectReason } from './types'
 
 export type SubmitResult =
-  | { ok: true; id: number; token: string }
+  | { ok: true; id: number; token: string; status: 'pending' | 'published' }
   | { ok: false; errors: FieldError[] }
   | { ok: 'dropped' }
 
@@ -20,7 +21,7 @@ const MAX_SUCCESS_PER_DAY = 5
 // Per network (IP, IPv6 cut to /64; no browser string), so changing the browser string
 // does not reset the limits.
 const NET_MAX_ATTEMPTS_PER_HOUR = 120
-const NET_MAX_SUCCESS_PER_DAY = 30
+const NET_MAX_SUCCESS_PER_DAY = 8
 // Site-wide circuit breaker across everyone.
 const ALL_MAX_SUCCESS_PER_DAY = 300
 const HOUR_MS = 60 * 60 * 1000
@@ -113,11 +114,12 @@ export async function submitCase(
     }
 
     const c = m.value
+    const status = statusForNewCase(c)
     const inserted = await tx<{ id: number }[]>`
       insert into case_submission (institution_id, program_id, major_text, apply_year, channel, result, scores,
-        projects_text, experiences_text, story, manage_token_hash, content_hash, created_at)
+        projects_text, experiences_text, story, status, manage_token_hash, content_hash, created_at)
       values (${c.institutionId}, ${c.programId}, ${c.majorText}, ${c.applyYear}, ${c.channel}, ${c.result},
-        ${tx.json(c.scores as never)}, ${c.projectsText}, ${c.experiencesText}, ${c.story},
+        ${tx.json(c.scores as never)}, ${c.projectsText}, ${c.experiencesText}, ${c.story}, ${status},
         ${sha256Hex(token)}, ${contentHash(c)}, ${now})
       on conflict (content_hash) do nothing
       returning id`
@@ -129,6 +131,6 @@ export async function submitCase(
     await rateLimitHit(tx, 'submit', key, now)
     await rateLimitHit(tx, 'submit_net', netKey, now)
     await rateLimitHit(tx, 'submit_all', allKey, now)
-    return { ok: true, id: inserted[0].id, token }
+    return { ok: true, id: inserted[0].id, token, status }
   })) as SubmitResult
 }

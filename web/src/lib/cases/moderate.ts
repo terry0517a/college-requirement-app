@@ -22,7 +22,7 @@ export type ModerateResult =
   | { ok: false; errors: FieldError[] }
   | { ok: 'dropped' }
 
-const MIN_FILL_MS = 5000
+export const MIN_FILL_MS = 5000
 const RESULTS: readonly CaseResult[] = ['admitted', 'waitlisted', 'rejected']
 
 const fmtErr = (field: string, code: string): FieldError => ({ field, reason: 'format', code })

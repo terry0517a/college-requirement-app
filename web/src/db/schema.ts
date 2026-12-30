@@ -228,7 +228,7 @@ export const caseSubmission = pgTable('case_submission', {
   projectsText: text('projects_text'),
   experiencesText: text('experiences_text'),
   story: text('story'),
-  status: text('status').notNull().default('published'),
+  status: text('status').notNull().default('pending'),
   manageTokenHash: char('manage_token_hash', { length: 64 }).notNull(),
   contentHash: char('content_hash', { length: 64 }).notNull(),
   createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
@@ -250,6 +250,17 @@ export const casePublic = pgTable('case_public', {
   experiencesText: text('experiences_text'),
   story: text('story'),
   createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull(),
+})
+
+// What visitors send through /{locale}/report (migration 0017). Write connection only.
+export const errorReport = pgTable('error_report', {
+  id: serial('id').primaryKey(),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  locale: text('locale').notNull(),
+  pagePath: text('page_path'),
+  kind: text('kind').notNull(),
+  message: text('message').notNull(),
+  status: text('status').notNull().default('new'),
 })
 
 export const submissionRejectionDaily = pgTable(

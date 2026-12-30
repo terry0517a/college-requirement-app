@@ -95,6 +95,31 @@ describe('findContacts', () => {
   test.each(['09 2019.1.12 3', '0912 2005.3.4 8'])(
     'a date inside a phone number does not hide it: %s', (s) => expect(findContacts(s)).toEqual(['phone']))
 
+  test.each([
+    '我的 line 是 xiaoming', 'IG xiaoming', '賴 xiaoming', '賴xiaoming', 'line: xiaoming', '脆 xiaoming', '我的脆帳號是 xiaoming',
+    'IG帳號 xiaoming', 'ig 搜尋 xiaoming', 'LINE ID：xiaoming', 'Line id is xiaoming', 'my instagram is xiaoming', 'facebook xiaoming',
+    'FB（xiaoming）', 'telegram xiaoming', 'tg xiaoming', 'wechat xiaoming', '微信 xiaoming', 'discord xiaoming', 'dc xiaoming',
+    'threads xiaoming', 'twitter xiaoming', 'IG    \n  xiaoming', 'ＩＧ　ｘｉａｏｍｉｎｇ', 'line 加我 xiaoming', 'IG / FB xiaoming',
+    'my facebook account is xiaoming, add me', 'IG xiao_ming',
+  ])('letters-only social handle: %j', (s) => expect(findContacts(s)).toEqual(['social']))
+
+  test.each([
+    '我用 line 跟教授聯絡', '我用 line 跟 professor 聯絡', '在 IG 上看到 Stanford 的貼文', 'IG、Facebook 和 Dcard 都有人分享',
+    'FB/Dcard/PTT 的心得', '我做了一個 LINE Bot 專題', 'LINE 群組', 'DC motor 專題', '乾脆 apply 美國的學校', '清脆 sound', '他姓賴，professor 很好',
+    'a Facebook group for applicants', 'I joined the Discord server', 'in line with my goals', 'Washington DC schools are expensive',
+    'Threads about college essays', 'IG is really popular', 'Instagram posts from students', 'the deadline from March', 'online xiaoming',
+    '我用 Discord 跟隊友討論 Python', '無聊賴 whatever',
+  ])('platform word in an ordinary sentence: %j', (s) => expect(findContacts(s)).toEqual([]))
+
+  test.each([
+    'line '.repeat(400), 'ig'.repeat(1000), 'line 是'.repeat(330), 'ig-'.repeat(660), '賴'.repeat(2000), 'ig ' + ' '.repeat(1990) + '!',
+    'line' + '的帳號是'.repeat(490), 'line ' + 'a'.repeat(1990), 'facebook account '.repeat(117), 'ig' + ':'.repeat(1990),
+  ])('stays fast on a hostile 2,000-character input (%#)', (s) => {
+    const t0 = performance.now()
+    findContacts(s.slice(0, 2000))
+    expect(performance.now() - t0).toBeLessThan(100)
+  })
+
   test('several kinds come back de-duplicated in fixed order', () => {
     expect(findContacts('0912345678 a@b.com https://x.io')).toEqual(['url', 'email', 'phone'])
   })

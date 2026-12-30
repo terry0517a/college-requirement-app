@@ -5,7 +5,7 @@ USAGE_TABLES = ("rate_limit_event", "visit_day", "visit_month", "visitor_seen", 
                 # 0018: guards around the counters and the admin login
                 "visit_refused_daily", "visit_network_day", "usage_rollup_run",
                 "admin_login_failure", "admin_session_revoked")
-CASE_TABLES = ("case_submission", "submission_rejection_daily", "site_counter")
+CASE_TABLES = ("case_submission", "submission_rejection_daily", "site_counter", "error_report")
 DATA_TABLES = ("source", "institution", "program", "admission_stat", "admission_requirement",
                "cost", "strength", "field", "institution_stat", "fetch_log", "cac_fetch")
 

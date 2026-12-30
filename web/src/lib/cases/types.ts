@@ -4,6 +4,8 @@ export const TW_CHANNELS = ['tw_apply', 'tw_star', 'tw_exam', 'tw_other'] as con
 export const US_CHANNELS = ['us_ed', 'us_ea', 'us_rd', 'us_rolling', 'us_transfer', 'us_other'] as const
 export type Channel = (typeof TW_CHANNELS)[number] | (typeof US_CHANNELS)[number]
 export type CaseResult = 'admitted' | 'waitlisted' | 'rejected'
+// Only 'published' is public (the case_public view); 'pending' waits for a person's review.
+export type CaseStatus = 'pending' | 'published' | 'hidden'
 export const AST_SUBJECTS = ['數甲', '物理', '化學', '生物', '歷史', '地理', '公民'] as const
 
 export type Scores = {
@@ -16,6 +18,11 @@ export type Scores = {
 }
 
 export const CASE_LIMITS = { projects: 300, experiences: 300, story: 2000, major: 100 }
+
+// Kinds of problem the report form offers (stored in error_report.kind).
+export const REPORT_KINDS = ['number', 'name', 'missing', 'takedown', 'other'] as const
+export type ReportKind = (typeof REPORT_KINDS)[number]
+export const REPORT_MAX = 1000
 
 // Raw form values, all strings.
 export type CaseInput = {

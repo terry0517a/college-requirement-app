@@ -15,7 +15,7 @@ export async function generateMetadata({ params }: PageProps<'/[locale]/cases/ma
   if (!hasLocale(locale)) notFound()
   return {
     title: (await getDictionary(locale)).caseForm.manage.title,
-    robots: { index: false, follow: false },
+    robots: { index: false, follow: true },
   }
 }
 
@@ -45,9 +45,10 @@ export default async function ManageCasePage({ params }: PageProps<'/[locale]/ca
     [c.year, year],
     [c.channel, c.channels[own.channel]],
     [c.result, result],
-    [t.status, own.status === 'published' ? t.published : t.hidden],
+    [t.status, t[own.status]],
     [t.submitted, formatDate(own.createdAt, locale)],
   ]
+  const help = own.status === 'pending' ? t.pendingHelp : own.status === 'hidden' ? t.hiddenHelp : null
   return (
     <div className="max-w-2xl space-y-6">
       <div className="space-y-2">
@@ -62,6 +63,7 @@ export default async function ManageCasePage({ params }: PageProps<'/[locale]/ca
           </div>
         ))}
       </dl>
+      {help && <p className="text-sm text-subtle">{help}</p>}
       <DeleteCase action={deleteOwnCaseAction.bind(null, locale, token)} t={t} />
     </div>
   )

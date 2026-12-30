@@ -14,6 +14,7 @@ export async function generateMetadata({ params }: PageProps<'/[locale]/cases/ne
   return {
     title: (await getDictionary(locale)).caseForm.title,
     alternates: { languages: { 'zh-Hant-TW': '/zh/cases/new', en: '/en/cases/new' } },
+    robots: { index: false, follow: true },
   }
 }
 

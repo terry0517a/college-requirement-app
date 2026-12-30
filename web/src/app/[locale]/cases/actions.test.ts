@@ -83,9 +83,18 @@ test('without a write connection or app secret the form reports unavailable', as
   expect(updateTag).not.toHaveBeenCalled()
 })
 
-test('a good case returns its id and a token whose hash is stored, and refreshes the cases tag', async () => {
+test('a case with text comes back as pending, is not public, and leaves the cached public pages alone', async () => {
   const r = await submitCaseAction(idle, form())
+  if (r.status !== 'done' || r.id === null) throw new Error(`unexpected ${JSON.stringify(r)}`)
+  expect(r.caseStatus).toBe('pending')
+  expect(await sql`select 1 from case_public where id = ${r.id}`).toHaveLength(0)
+  expect(updateTag).not.toHaveBeenCalled()
+})
+
+test('a case without text is published: id, a token whose hash is stored, and a fresh cases tag', async () => {
+  const r = await submitCaseAction(idle, form({ story: '', 'scores.gsat.國文': '13' }))
   if (r.status !== 'done' || r.id === null || r.token === null) throw new Error(`unexpected ${JSON.stringify(r)}`)
+  expect(r.caseStatus).toBe('published')
   expect(r.token).toMatch(/^[0-9a-f]{64}$/)
   const [row] = await sql`select manage_token_hash, status from case_submission where id = ${r.id}`
   expect(row).toEqual({ manage_token_hash: createHash('sha256').update(r.token).digest('hex'), status: 'published' })
@@ -93,7 +102,7 @@ test('a good case returns its id and a token whose hash is stored, and refreshes
 })
 
 test('the honeypot drops the case silently: done, without id or token, nothing stored', async () => {
-  expect(await submitCaseAction(idle, form({ website: 'http://spam' }))).toEqual({ status: 'done', id: null, token: null })
+  expect(await submitCaseAction(idle, form({ website: 'http://spam' }))).toEqual({ status: 'done', id: null, token: null, caseStatus: null })
   expect(await sql`select 1 from case_submission where id > 9100`).toHaveLength(0)
   expect(updateTag).not.toHaveBeenCalled()
 })

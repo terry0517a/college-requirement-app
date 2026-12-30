@@ -20,6 +20,23 @@ test('hidden cases never appear', async () => {
   expect(await listCaseIdsForSitemap(10)).toEqual([9002, 9001])
 })
 
+test('a case waiting for review never appears', async () => {
+  const w = getWriteSql()!
+  const [c] = await w<{ id: number }[]>`
+    insert into case_submission (institution_id, program_id, apply_year, channel, result, story, status,
+      manage_token_hash, content_hash)
+    values (1, 101, 115, 'tw_apply', 'admitted', '王小明', 'pending', repeat('5', 64), repeat('6', 64)) returning id`
+  try {
+    expect(await ids({ institutionId: 1 })).toEqual([9001])
+    expect(await getCase(c.id)).toBeNull()
+    expect((await recentCases(1, 101)).map((x) => x.id)).toEqual([9001])
+    expect(await countCasesForPrograms([101])).toEqual({ 101: 1 })
+    expect(await listCaseIdsForSitemap(10)).toEqual([9002, 9001])
+  } finally {
+    await w`delete from case_submission where id = ${c.id}`
+  }
+})
+
 test('list is newest first and maps names, scores and dates', async () => {
   const { rows, total } = await listCases(all)
   expect(total).toBe(2)
@@ -53,9 +70,9 @@ test('filters: country, year, result', async () => {
 test('a case whose program was deleted still lists, with program null and majorText kept', async () => {
   const w = getWriteSql()!
   const [c] = await w<{ id: number }[]>`
-    insert into case_submission (institution_id, program_id, major_text, apply_year, channel, result,
+    insert into case_submission (institution_id, program_id, major_text, apply_year, channel, result, status,
       manage_token_hash, content_hash)
-    values (1, null, '測試科系', 115, 'tw_apply', 'admitted', repeat('d', 64), repeat('e', 64)) returning id`
+    values (1, null, '測試科系', 115, 'tw_apply', 'admitted', 'published', repeat('d', 64), repeat('e', 64)) returning id`
   try {
     const { rows } = await listCases({ ...all, institutionId: 1 })
     const found = rows.find((r) => r.id === c.id)

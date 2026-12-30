@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test'
 import postgres from 'postgres'
 
 // Submissions are limited per source (5 per Taipei day, 30 attempts per hour), per network
-// (30 a day, 120 attempts an hour) and site-wide (300 a day), and every e2e run comes from
+// (8 a day, 120 attempts an hour) and site-wide (300 a day), and every e2e run comes from
 // the same source. Before the tests, clear the submit counters so
 // repeated local runs on one day cannot hit the limit, and remove e2e cases left behind
 // by an aborted run (older than an hour, so a parallel worker's case is never touched).
@@ -38,6 +38,17 @@ test.beforeAll(async () => {
   })
 })
 
+// Removes the case behind a manage link, whatever state it is in.
+const dropByManageLink = (manage: string) =>
+  withSql((sql) => sql`delete from case_submission where manage_token_hash = encode(sha256(${manage.split('/').pop()!}::bytea), 'hex')`)
+
+async function loginAdmin(page: Page) {
+  await page.goto('/admin/login')
+  await page.getByLabel('管理密碼').fill(process.env.ADMIN_PASSWORD ?? 'test-admin-password')
+  await page.getByRole('button', { name: '登入' }).click()
+  await expect(page).toHaveURL(/\/admin\/cases/)
+}
+
 async function fillNtuCase(page: Page, story: string) {
   await page.goto('/zh/cases/new')
   await page.getByLabel('學校').fill('臺灣大學')
@@ -53,23 +64,19 @@ async function fillNtuCase(page: Page, story: string) {
 }
 
 test('submit a case without logging in → success screen with a manage link → delete it with the link', async ({ page }) => {
-  let id: number | null = null
+  let link: string | null = null
   try {
     const story = `${STORY_PREFIX} ${Date.now()}`
     await fillNtuCase(page, story)
     const manageLink = page.getByTestId('manage-link')
     await expect(manageLink).toBeVisible()
     const manage = await manageLink.inputValue()
+    link = manage
     expect(manage).toMatch(/\/zh\/cases\/manage\/[0-9a-f]{64}$/)
     await expect(page.getByText('這條連結只會顯示這一次')).toBeVisible()
-    const href = await page.getByRole('link', { name: '查看案例' }).getAttribute('href')
-    expect(href).toMatch(/^\/zh\/cases\/\d+$/)
-    id = Number(href!.split('/').pop())
-    await page.getByRole('link', { name: '查看案例' }).click()
-    await expect(page).toHaveURL(new RegExp(`/zh/cases/${id}$`))
-    await expect(page.getByText(story)).toBeVisible()
-    await page.goBack()
-    await expect(page.getByRole('button', { name: '送出' })).toBeVisible()
+    // It has text, so a person reads it first: the visitor is told, and there is no public page to open.
+    await expect(page.getByText('這則案例會先由人看過才公開')).toBeVisible()
+    await expect(page.getByRole('link', { name: '查看案例' })).toHaveCount(0)
     // The token never appears in the page URL.
     expect(page.url()).not.toContain('/manage/')
     const token = manage.split('/').pop()!
@@ -112,6 +119,7 @@ test('submit a case without logging in → success screen with a manage link →
     await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/)
     await expect(page.locator('main')).toContainText('國立臺灣大學')
     await expect(page.locator('main')).toContainText('資訊工程學系')
+    await expect(page.locator('main')).toContainText('待審核')
     await page.getByRole('button', { name: '刪除這則案例' }).click()
     await page.getByRole('button', { name: '確定刪除' }).click()
     await expect(page).toHaveURL(/\/zh\/cases\?deleted=1$/)
@@ -122,20 +130,17 @@ test('submit a case without logging in → success screen with a manage link →
     // The link no longer works.
     expect((await page.goto(manage))?.status()).toBe(404)
   } finally {
-    if (id !== null) {
-      const caseId = id
-      await withSql((sql) => sql`delete from case_submission where id = ${caseId}`)
-    }
+    if (link !== null) await dropByManageLink(link)
   }
 })
 
 test('deleting with a link that was just used lands on not found, without errors', async ({ page, context }) => {
-  let id: number | null = null
+  let link: string | null = null
   const errors: string[] = []
   try {
     await fillNtuCase(page, `${STORY_PREFIX} twice ${Date.now()}`)
     const manage = await page.getByTestId('manage-link').inputValue()
-    id = Number((await page.getByRole('link', { name: '查看案例' }).getAttribute('href'))!.split('/').pop())
+    link = manage
 
     // Two tabs on the same link: the first deletes, then the second tries.
     const first = await context.newPage()
@@ -158,11 +163,89 @@ test('deleting with a link that was just used lands on not found, without errors
     expect(redirects).toEqual([])
     expect(errors).toEqual([])
   } finally {
-    if (id !== null) {
-      const caseId = id
-      await withSql((sql) => sql`delete from case_submission where id = ${caseId}`)
-    }
+    if (link !== null) await dropByManageLink(link)
   }
+})
+
+test('text case: not public until an admin approves it, then public at once', async ({ page, browser }) => {
+  let link: string | null = null
+  const admin = await (await browser.newContext()).newPage()
+  try {
+    const story = `${STORY_PREFIX} 審核 ${Date.now()}`
+    await fillNtuCase(page, story)
+    link = await page.getByTestId('manage-link').inputValue()
+
+    await loginAdmin(admin)
+    const item = admin.getByRole('article').filter({ hasText: story })
+    await expect(item.getByText(story)).toBeVisible()
+    const id = /\d+/.exec((await item.getAttribute('aria-label'))!)![0]
+    const isPublic = async () => ({
+      page: (await page.request.get(`/zh/cases/${id}`)).status(),
+      list: (await (await page.request.get('/zh/cases')).text()).includes(`/zh/cases/${id}"`),
+      sitemap: (await (await page.request.get('/sitemap.xml')).text()).includes(`/zh/cases/${id}<`),
+    })
+    expect(await isPublic()).toEqual({ page: 404, list: false, sitemap: false })
+
+    await item.getByRole('button', { name: '通過' }).click()
+    await expect(item).toHaveCount(0)
+    expect(await isPublic()).toEqual({ page: 200, list: true, sitemap: true })
+    await page.goto(link)
+    await expect(page.locator('main')).toContainText('已公開')
+
+    await admin.goto('/admin/cases?status=published')
+    await admin.getByRole('article', { name: `案例 ${id}`, exact: true }).getByRole('button', { name: '下架' }).click()
+    await expect(admin.getByRole('article', { name: `案例 ${id}`, exact: true })).toHaveCount(0)
+    expect(await isPublic()).toEqual({ page: 404, list: false, sitemap: false })
+    await page.reload()
+    await expect(page.locator('main')).toContainText('已下架')
+  } finally {
+    await admin.context().close()
+    if (link !== null) await dropByManageLink(link)
+  }
+})
+
+test('numbers-only case is public at once', async ({ page }) => {
+  let link: string | null = null
+  // The same numbers left behind by an aborted run would count as a duplicate.
+  await withSql((sql) => sql`delete from case_submission where institution_id = 5 and story is null and scores = '{"gsat": {"國文": 7, "英文": 6}}'::jsonb`)
+  try {
+    await page.goto('/zh/cases/new?school=5')
+    await page.getByLabel('校系').selectOption({ label: '測試學系' })
+    await page.getByLabel('申請年份').selectOption('115')
+    await page.getByLabel('申請管道').selectOption('tw_apply')
+    await page.getByLabel('結果').selectOption('rejected')
+    await page.getByLabel('國文').fill('7')
+    await page.getByLabel('英文').fill('6')
+    await expect(page.getByText('有寫文字的案例會先由人看過才公開')).toBeVisible()
+    await page.waitForTimeout(5200)
+    await page.getByRole('button', { name: '送出' }).click()
+    link = await page.getByTestId('manage-link').inputValue()
+    await expect(page.getByText('這則案例已經公開')).toBeVisible()
+    const view = page.getByRole('link', { name: '查看案例' })
+    const href = (await view.getAttribute('href'))!
+    expect(href).toMatch(/^\/zh\/cases\/\d+$/)
+    await view.click()
+    await expect(page).toHaveURL(new RegExp(`${href}$`))
+    await expect(page.getByRole('table')).toContainText('國文')
+    // Back shows an empty form, not the one-time link.
+    await page.goBack()
+    await expect(page.getByRole('button', { name: '送出' })).toBeVisible()
+    await expect(page.getByTestId('manage-link')).toHaveCount(0)
+  } finally {
+    if (link !== null) await dropByManageLink(link)
+  }
+})
+
+test('the case form is not indexed', async ({ page }) => {
+  for (const locale of ['zh', 'en']) {
+    await page.goto(`/${locale}/cases/new`)
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex, follow')
+  }
+})
+
+test('a letters-only social handle is refused', async ({ page }) => {
+  await fillNtuCase(page, `${STORY_PREFIX} 我的 line 是 xiaoming`)
+  await expect(page.locator('form').getByRole('alert')).toContainText('社群帳號')
 })
 
 test('a phone number is refused with a reason and the text stays in the form', async ({ page }) => {

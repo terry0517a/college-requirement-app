@@ -8,14 +8,14 @@ import { hasLocale, type Locale } from '@/i18n/config'
 import { deleteOwnCase } from '@/lib/cases/manage'
 import { submitCase } from '@/lib/cases/submit'
 import { readCaseInput } from '@/lib/cases/form-input'
-import type { FieldError } from '@/lib/cases/types'
+import type { CaseStatus, FieldError } from '@/lib/cases/types'
 import { clientInfo } from '@/lib/server/client-info'
 import { getAppSecret } from '@/lib/server/secret'
 
 export type CaseFormState =
   | { status: 'idle' }
   | { status: 'error'; errors: FieldError[] }
-  | { status: 'done'; id: number | null; token: string | null }
+  | { status: 'done'; id: number | null; token: string | null; caseStatus: CaseStatus | null }
   | { status: 'unavailable' }
 
 export async function submitCaseAction(_prev: CaseFormState, formData: FormData): Promise<CaseFormState> {
@@ -35,11 +35,12 @@ export async function submitCaseAction(_prev: CaseFormState, formData: FormData)
     console.error('cases: submit failed', e instanceof Error ? e.name : 'error')
     return { status: 'unavailable' }
   }
-  if (result.ok === 'dropped') return { status: 'done', id: null, token: null }
+  if (result.ok === 'dropped') return { status: 'done', id: null, token: null, caseStatus: null }
   if (result.ok === false) return { status: 'error', errors: result.errors }
-  updateTag('cases')
+  // A case waiting for review changes nothing public; the admin's approval refreshes the pages.
+  if (result.status === 'published') updateTag('cases')
   // The token reaches the browser only through this return value.
-  return { status: 'done', id: result.id, token: result.token }
+  return { status: 'done', id: result.id, token: result.token, caseStatus: result.status }
 }
 
 export async function deleteOwnCaseAction(locale: Locale, token: string): Promise<void> {

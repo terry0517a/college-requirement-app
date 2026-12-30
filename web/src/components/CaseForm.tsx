@@ -41,6 +41,16 @@ const EMPTY: Record<Text, string> = {
   story: '',
 }
 
+/** The label row of a field that must be filled in; the control itself carries `required`. */
+function RequiredLabel({ htmlFor, label, mark }: { htmlFor: string; label: string; mark: string }) {
+  return (
+    <div className="mb-1.5 flex items-baseline justify-between gap-2 text-sm">
+      <label htmlFor={htmlFor} className="font-medium">{label}</label>
+      <span aria-hidden="true" className="text-xs text-subtle">{mark}</span>
+    </div>
+  )
+}
+
 const codePoints = (s: string) => [...s].length
 
 function taipeiYear(): number {
@@ -280,7 +290,10 @@ function CaseFormBody({ locale, t, c, onDone }: Props & { onDone: () => void }) 
     return (
       <div className="space-y-4">
         <p className="text-lg font-semibold">{t.done.thanks}</p>
-        {state.id !== null && (
+        {state.caseStatus === 'pending' && <p>{t.done.pending}</p>}
+        {state.caseStatus === 'published' && <p>{t.done.published}</p>}
+        {/* A case waiting for review has no public page yet. */}
+        {state.caseStatus === 'published' && state.id !== null && (
           <p>
             <Link href={`/${locale}/cases/${state.id}`} prefetch={false} className="text-brand underline">
               {t.done.viewCase}
@@ -302,7 +315,7 @@ function CaseFormBody({ locale, t, c, onDone }: Props & { onDone: () => void }) 
               />
               <button
                 type="button"
-                className={btn}
+                className={`${btn} shrink-0`}
                 onClick={() => {
                   navigator.clipboard?.writeText(manageUrl).then(
                     () => setCopied(true),
@@ -388,10 +401,11 @@ function CaseFormBody({ locale, t, c, onDone }: Props & { onDone: () => void }) 
       )}
 
       <div className="relative">
-        <label htmlFor="cf-school" className="block text-sm font-medium">{t.school}</label>
+        <RequiredLabel htmlFor="cf-school" label={t.school} mark={t.required} />
         <input
           id="cf-school"
           type="text"
+          required
           role="combobox"
           autoComplete="off"
           aria-autocomplete="list"
@@ -409,7 +423,7 @@ function CaseFormBody({ locale, t, c, onDone }: Props & { onDone: () => void }) 
           onFocus={() => setOpen(options.length > 0)}
         />
         <input type="hidden" name="institutionId" value={target?.institutionId ?? ''} />
-        <p id="cf-school-hint" className="text-xs text-subtle">{t.schoolHint}</p>
+        <p id="cf-school-hint" className="mt-1 text-xs text-subtle">{t.schoolHint}</p>
         <p aria-live="polite" className="text-xs text-subtle">
           {search === 'loading' ? t.schoolSearching : search === 'none' ? t.schoolNone : search === 'error' ? t.schoolError : ''}
         </p>
@@ -445,8 +459,8 @@ function CaseFormBody({ locale, t, c, onDone }: Props & { onDone: () => void }) 
 
       {hasPrograms && target && (
         <div>
-          <label htmlFor="cf-programId" className="block text-sm font-medium">{t.program}</label>
-          <select id="cf-programId" name="programId" className={input} value={v.programId} onChange={set('programId')} {...errAttrs('programId')}>
+          <RequiredLabel htmlFor="cf-programId" label={t.program} mark={t.required} />
+          <select id="cf-programId" name="programId" required className={input} value={v.programId} onChange={set('programId')} {...errAttrs('programId')}>
             <option value="">{t.programChoose}</option>
             {target.programs.map((p) => (
               <option key={p.id} value={p.id}>{name(p)}</option>
@@ -465,10 +479,11 @@ function CaseFormBody({ locale, t, c, onDone }: Props & { onDone: () => void }) 
 
       <div className="grid gap-4 sm:grid-cols-3">
         <div>
-          <label htmlFor="cf-applyYear" className="block text-sm font-medium">{t.applyYear}</label>
+          <RequiredLabel htmlFor="cf-applyYear" label={t.applyYear} mark={t.required} />
           <select
             id="cf-applyYear"
             name="applyYear"
+            required
             className={input}
             value={v.applyYear}
             onChange={set('applyYear')}
@@ -481,12 +496,12 @@ function CaseFormBody({ locale, t, c, onDone }: Props & { onDone: () => void }) 
               <option key={y} value={y}>{y}</option>
             ))}
           </select>
-          <p id="cf-year-hint" className="text-xs text-subtle">{country === 'US' ? t.yearUsHint : t.yearTwHint}</p>
+          <p id="cf-year-hint" className="mt-1 text-xs text-subtle">{country === 'US' ? t.yearUsHint : t.yearTwHint}</p>
           {fieldErrors('applyYear')}
         </div>
         <div>
-          <label htmlFor="cf-channel" className="block text-sm font-medium">{t.channel}</label>
-          <select id="cf-channel" name="channel" className={input} value={v.channel} onChange={set('channel')} disabled={!country} {...errAttrs('channel')}>
+          <RequiredLabel htmlFor="cf-channel" label={t.channel} mark={t.required} />
+          <select id="cf-channel" name="channel" required className={input} value={v.channel} onChange={set('channel')} disabled={!country} {...errAttrs('channel')}>
             <option value="">{country ? t.choose : t.pickSchoolFirst}</option>
             {channels.map((ch) => (
               <option key={ch} value={ch}>{c.channels[ch]}</option>
@@ -495,8 +510,8 @@ function CaseFormBody({ locale, t, c, onDone }: Props & { onDone: () => void }) 
           {fieldErrors('channel')}
         </div>
         <div>
-          <label htmlFor="cf-result" className="block text-sm font-medium">{t.result}</label>
-          <select id="cf-result" name="result" className={input} value={v.result} onChange={set('result')} {...errAttrs('result')}>
+          <RequiredLabel htmlFor="cf-result" label={t.result} mark={t.required} />
+          <select id="cf-result" name="result" required className={input} value={v.result} onChange={set('result')} {...errAttrs('result')}>
             <option value="">{t.choose}</option>
             <option value="admitted">{v.channel === 'tw_apply' ? c.resultPrimary : c.results.admitted}</option>
             <option value="waitlisted">{c.results.waitlisted}</option>
@@ -562,6 +577,7 @@ function CaseFormBody({ locale, t, c, onDone }: Props & { onDone: () => void }) 
       </div>
 
       <p className="rounded-lg border border-line bg-amber-50 p-3 text-sm">{t.reminder}</p>
+      <p className="text-sm text-subtle">{t.beforeSend}</p>
       <button type="submit" disabled={pending} className="btn-primary disabled:opacity-60">
         {pending ? t.submitting : t.submit}
       </button>

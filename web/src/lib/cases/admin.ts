@@ -1,11 +1,11 @@
 import 'server-only'
 import type { Sql } from 'postgres'
 import { taipeiDay, addDays } from '@/lib/server/taipei-time'
-import type { CleanCase, Scores } from './types'
+import type { CaseStatus, CleanCase, Scores } from './types'
 
 export type AdminCase = CleanCase & {
   id: number
-  status: 'published' | 'hidden'
+  status: CaseStatus
   createdAt: string
   institutionName: string
   programName: string | null
@@ -25,22 +25,31 @@ type Row = {
   projects_text: string | null
   experiences_text: string | null
   story: string | null
-  status: 'published' | 'hidden'
+  status: CaseStatus
   created_at: Date
   iname: string
   pname: string | null
 }
 
+// [start, end) of a Taipei day (YYYY-MM-DD).
+function dayRange(day: string): [Date, Date] {
+  return [new Date(`${day}T00:00:00+08:00`), new Date(`${addDays(day, 1)}T00:00:00+08:00`)]
+}
+
 export async function listAdminCases(
   sql: Sql,
-  f: { status: 'all' | 'published' | 'hidden'; q: string; page: number },
+  f: { status: 'all' | CaseStatus; q: string; page: number; day?: string | null },
 ): Promise<{ rows: AdminCase[]; total: number }> {
   const status = f.status === 'all' ? null : f.status
   const q = f.q.trim()
   const like = q === '' ? null : `%${q.replace(/[\\%_]/g, '\\$&')}%`
   const page = Number.isInteger(f.page) && f.page > 1 ? f.page : 1
+  const [from, to] = f.day ? dayRange(f.day) : [null, null]
+  // The review queue is worked through from the longest wait; everything else is newest first.
+  const order = f.status === 'pending' ? sql`c.created_at, c.id` : sql`c.created_at desc, c.id desc`
   const where = sql`
     where (${status}::text is null or c.status = ${status})
+      and (${from}::timestamptz is null or (c.created_at >= ${from} and c.created_at < ${to}))
       and (${like}::text is null or i.name_zh ilike ${like} or i.name_en ilike ${like}
            or p.name_zh ilike ${like} or p.name_en ilike ${like} or c.major_text ilike ${like})`
   const [{ n }] = await sql<{ n: number }[]>`
@@ -54,7 +63,7 @@ export async function listAdminCases(
     from case_submission c
     join institution i on i.id = c.institution_id
     left join program p on p.id = c.program_id ${where}
-    order by c.created_at desc, c.id desc
+    order by ${order}
     limit ${ADMIN_PAGE_SIZE} offset ${(page - 1) * ADMIN_PAGE_SIZE}`
   return {
     total: n,
@@ -78,9 +87,37 @@ export async function listAdminCases(
   }
 }
 
-export async function setCaseStatus(sql: Sql, id: number, status: 'published' | 'hidden', now: Date): Promise<boolean> {
+export async function setCaseStatus(sql: Sql, id: number, status: CaseStatus, now: Date): Promise<boolean> {
   const r = await sql`update case_submission set status = ${status}, status_changed_at = ${now} where id = ${id} returning id`
   return r.length > 0
+}
+
+// Only a waiting case can be approved, so a click on an old page cannot bring back a case
+// that was taken down in the meantime (that is what restore is for).
+export async function approveCase(sql: Sql, id: number, now: Date): Promise<boolean> {
+  const r = await sql`
+    update case_submission set status = 'published', status_changed_at = ${now}
+    where id = ${id} and status = 'pending' returning id`
+  return r.length > 0
+}
+
+/** Cases submitted on a Taipei day that are not taken down yet. */
+export async function countOpenOnDay(sql: Sql, day: string): Promise<{ pending: number; published: number }> {
+  const [from, to] = dayRange(day)
+  const [r] = await sql<{ pending: number; published: number }[]>`
+    select count(*) filter (where status = 'pending')::int as pending,
+           count(*) filter (where status = 'published')::int as published
+    from case_submission where created_at >= ${from} and created_at < ${to}`
+  return { pending: r.pending, published: r.published }
+}
+
+/** Takes down everything submitted on a Taipei day (waiting or public); returns how many. */
+export async function hideCasesOfDay(sql: Sql, day: string, now: Date): Promise<number> {
+  const [from, to] = dayRange(day)
+  const r = await sql`
+    update case_submission set status = 'hidden', status_changed_at = ${now}
+    where created_at >= ${from} and created_at < ${to} and status <> 'hidden' returning id`
+  return r.length
 }
 
 export async function deleteCase(sql: Sql, id: number): Promise<boolean> {
@@ -91,11 +128,12 @@ export async function deleteCase(sql: Sql, id: number): Promise<boolean> {
 export async function caseSummary(
   sql: Sql,
   now: Date,
-): Promise<{ published: number; hidden: number; submittedEver: number; rejected30d: { reason: string; count: number }[] }> {
+): Promise<{ pending: number; published: number; hidden: number; submittedEver: number; rejected30d: { reason: string; count: number }[] }> {
   const today = taipeiDay(now)
   const since = addDays(today, -29)
-  const [c] = await sql<{ published: number; hidden: number }[]>`
-    select count(*) filter (where status = 'published')::int as published,
+  const [c] = await sql<{ pending: number; published: number; hidden: number }[]>`
+    select count(*) filter (where status = 'pending')::int as pending,
+           count(*) filter (where status = 'published')::int as published,
            count(*) filter (where status = 'hidden')::int as hidden
     from case_submission`
   const [ever] = await sql<{ v: string }[]>`select value::text as v from site_counter where key = 'cases_submitted'`
@@ -104,6 +142,7 @@ export async function caseSummary(
     where day >= ${since} and day <= ${today}
     group by reason order by sum(count) desc, reason`
   return {
+    pending: c.pending,
     published: c.published,
     hidden: c.hidden,
     submittedEver: Number(ever?.v ?? 0),

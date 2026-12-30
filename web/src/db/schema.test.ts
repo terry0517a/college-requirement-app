@@ -15,6 +15,7 @@ test('schema covers the expected tables', () => {
     'case_public',
     'case_submission',
     'cost',
+    'error_report',
     'field',
     'institution',
     'institution_stat',

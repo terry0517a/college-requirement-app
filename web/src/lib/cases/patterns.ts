@@ -53,7 +53,7 @@ const TW_ID_RE = new RegExp(`(?<![a-z])[a-z]${SEP}?[12]${DIG}{8}(?!\\d)`)
 // A platform word, then an optional "id"/"帳號"/"是"/colon, then a handle-like ASCII
 // token (4+ characters with a digit, "_", "." or "#", and not just a short number such as
 // a year), or the older "platform: anything" form, or "@handle" (spaces allowed after @).
-const PLATFORM = String.raw`(?<![a-z])(?:ig|instagram|line|fb|facebook|telegram|tg|wechat|whatsapp|discord|dc|threads|twitter)|微信|(?<![依信仰耍抵無])賴`
+const PLATFORM = String.raw`(?<![a-z])(?:ig|instagram|line|fb|facebook|telegram|tg|wechat|whatsapp|discord|dc|threads|twitter)|微信|(?<![依信仰耍抵無聊誣])賴|(?<![乾清爽香酥鬆薄])脆`
 const HANDLE = String.raw`(?<![a-z0-9_.#])(?=[a-z0-9_.#]*[0-9_.#])(?!(?:\d{1,4}(?:\.\d+)?|\d{2,4}\.\d{1,2}\.\d{1,2})(?![a-z0-9_.#]))[a-z0-9_.#]{4,}`
 const SOCIAL_RE = new RegExp(
   String.raw`(?<![a-z])(?:ig|instagram|line|fb|facebook|telegram|tg|wechat|whatsapp|discord|threads)(?:\s*id)?\s*[:：]\s*\S` +
@@ -63,6 +63,51 @@ const SOCIAL_RE = new RegExp(
     // With a space after "@" ("面試 @ NTU", "SAT @ 1520") only a handle-like token counts.
     `|(?<![a-z0-9._])@\\s+${HANDLE}`,
 )
+
+// Handles made of letters only ("IG xiaoming", "我的 line 是 xiaoming", "賴 xiaoming"): a
+// platform word, at most a few linking words or marks, then a Latin word of 4+ characters.
+// Any other word in between ("line 跟 professor 聯絡", "line to contact") breaks the link.
+// Runs on text whose whitespace is collapsed; every repetition is bounded.
+const LINK_WORD = String.raw`(?:id|is|account|username|handle|name|add)(?![a-z0-9])|是|為|叫做?|的(?= ?(?:id|帳|账))|帳號|账号|帳戶|名稱|名字|搜尋?|請?加我?|找我`
+const LINK_MARK = String.raw`[ :：=()\[\]「」『』"'<>→/_-]`
+const LETTER_HANDLE_RE = new RegExp(
+  `(?:(?<![a-z0-9])(?:ig|instagram|line|fb|facebook|telegram|tg|wechat|whatsapp|discord|dc|threads|twitter)(?![a-z0-9])|微信|(?<![依信仰耍抵無聊誣])賴|(?<![乾清爽香酥鬆薄])脆)` +
+    `(?=((?:${LINK_WORD}|${LINK_MARK}){0,8})(?<![a-z0-9])([a-z][a-z0-9_.-]{3,40})( [a-z]{2})?)`,
+  'g',
+)
+// Words that follow a platform word in ordinary text and are not a handle.
+const ORDINARY = new Set(
+  (
+    // Other platforms and products, as in "IG / Facebook" or "FB/Dcard".
+    'instagram facebook telegram wechat whatsapp discord threads twitter dcard youtube google gmail email reddit notion linkedin tiktok ' +
+    'snapchat messenger github medium pinterest twitch reels podcast today motor voltage current power ' +
+    // What a platform has.
+    'group groups page pages post posts story stories server servers channel channels community communities chat chats message messages ' +
+    'account accounts username handle name friend friends follower followers feed live video videos call calls sticker stickers official ' +
+    'user users link links club notification notifications announcement announcements comment comments discussion discussions admin admins ' +
+    // "line", "threads" and "DC" as plain English, and words after "is".
+    'area city metro school schools dance dancing chart graph graphs item items work leader number numbers manager between ' +
+    'with from that this these those about when where which while what were was have has had will would could should than then they them ' +
+    'there their your mine and also because before after since until into onto over under through during without within only just even ' +
+    'very really quite more most much many some other another where like good great nice easy hard useful helpful popular better best ' +
+    'free full open closed used using made meant called known still always never often usually where not'
+  ).split(' '),
+)
+
+function hasLetterHandle(t: string): boolean {
+  const s = t.replace(/\s+/g, ' ')
+  for (const m of s.matchAll(LETTER_HANDLE_RE)) {
+    const [, link, word, more] = m
+    if (ORDINARY.has(word.split(/[_.-]/)[0]) && !/[_\d]/.test(word)) continue
+    // Running English ("Washington DC museums are", "a Facebook event for"): a Latin word on
+    // both sides and no "is", "id" or colon that would point at a handle.
+    const linked = /[^ ]/.test(link)
+    if (!linked && more !== undefined && /[a-z] $/.test(s.slice(Math.max(0, m.index - 2), m.index))) continue
+    return true
+  }
+  return false
+}
+
 const ADDRESS_RE = /[路街]\s*\d+\s*(?:號|巷|弄)|\d+\s*[巷弄]\s*\d*\s*[弄號]|段\s*\d+\s*號/
 
 // A full date (2025/03/01, 2024-09-01, 2026.09.12), or a range of two, blanked before the
@@ -84,7 +129,7 @@ export function findContacts(s: string): ContactKind[] {
   if (EMAIL_RE.test(t)) out.push('email')
   if (PHONE_RE.test(n.replace(DATE_RE, ' '))) out.push('phone')
   if (TW_ID_RE.test(n)) out.push('tw_id')
-  if (SOCIAL_RE.test(t)) out.push('social')
+  if (SOCIAL_RE.test(t) || hasLetterHandle(t)) out.push('social')
   if (ADDRESS_RE.test(t)) out.push('address')
   return out
 }

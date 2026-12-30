@@ -111,11 +111,11 @@ test('every /admin route without a session: pages redirect to login, the export 
 
 test('case admin: list, takedown and restore show on the public page at once', async ({ page }) => {
   await login(page)
-  await page.goto('/admin/cases')
+  await page.goto('/admin/cases?status=all')
   await expect(page.getByRole('heading', { name: '案例管理' })).toBeVisible()
-  for (const label of ['公開案例數', '已下架案例數', '累計投稿案例數']) await expect(page.getByText(label, { exact: true })).toBeVisible()
+  for (const label of ['待審核案例數', '公開案例數', '已下架案例數', '累計投稿案例數']) await expect(page.getByText(label, { exact: true })).toBeVisible()
   expect(Number((await page.getByText('累計投稿案例數', { exact: true }).locator('xpath=following-sibling::div').innerText()).replace(/,/g, ''))).not.toBeNaN()
-  for (const id of ['9001', '9002', '9003']) await expect(page.getByRole('cell', { name: id, exact: true })).toBeVisible()
+  for (const id of ['9001', '9002', '9003']) await expect(page.getByRole('article', { name: `案例 ${id}`, exact: true })).toBeVisible()
 
   // Its own case on a school no public spec looks at (institution 4), so the public cases
   // spec (which expects seed case 9002 visible) can run in parallel without seeing a
@@ -123,15 +123,15 @@ test('case admin: list, takedown and restore show on the public page at once', a
   const story = `後台下架測試 ${Date.now()}`
   const id = await withWriteSql(async (sql) => {
     const [r] = await sql<{ id: number }[]>`
-      insert into case_submission (institution_id, apply_year, channel, result, story, manage_token_hash, content_hash)
-      values (4, 115, 'tw_apply', 'admitted', ${story}, md5(${story}) || md5(${story + 'a'}), md5(${story + 'b'}) || md5(${story + 'c'}))
+      insert into case_submission (institution_id, apply_year, channel, result, story, status, manage_token_hash, content_hash)
+      values (4, 115, 'tw_apply', 'admitted', ${story}, 'published', md5(${story}) || md5(${story + 'a'}), md5(${story + 'b'}) || md5(${story + 'c'}))
       returning id`
     return r.id
   })
   test.skip(id === undefined, 'no write database configured')
   try {
-    await page.goto('/admin/cases')
-    const row = page.getByRole('row').filter({ has: page.getByRole('cell', { name: String(id), exact: true }) })
+    await page.goto('/admin/cases?status=all')
+    const row = page.getByRole('article', { name: `案例 ${id}`, exact: true })
     expect((await page.request.get(`/zh/cases/${id}`)).status()).toBe(200)
     await row.getByRole('button', { name: '下架' }).click()
     await expect(row.getByRole('button', { name: '恢復' })).toBeVisible()
@@ -148,8 +148,8 @@ test('case admin: filters by status and permanently deletes a case after a secon
   const story = `後台刪除測試 ${Date.now()}`
   const id = await withWriteSql(async (sql) => {
     const [r] = await sql<{ id: number }[]>`
-      insert into case_submission (institution_id, apply_year, channel, result, story, manage_token_hash, content_hash)
-      values (4, 115, 'tw_apply', 'admitted', ${story}, md5(${story}) || md5(${story + 'a'}), md5(${story + 'b'}) || md5(${story + 'c'}))
+      insert into case_submission (institution_id, apply_year, channel, result, story, status, manage_token_hash, content_hash)
+      values (4, 115, 'tw_apply', 'admitted', ${story}, 'published', md5(${story}) || md5(${story + 'a'}), md5(${story + 'b'}) || md5(${story + 'c'}))
       returning id`
     return r.id
   })
@@ -157,14 +157,14 @@ test('case admin: filters by status and permanently deletes a case after a secon
   try {
     await login(page)
     await page.goto('/admin/cases?status=hidden')
-    await expect(page.getByRole('cell', { name: '9003', exact: true })).toBeVisible()
-    await expect(page.getByRole('cell', { name: '9001', exact: true })).toHaveCount(0)
-    await page.goto('/admin/cases')
-    const row = page.getByRole('row').filter({ has: page.getByRole('cell', { name: String(id), exact: true }) })
+    await expect(page.getByRole('article', { name: '案例 9003', exact: true })).toBeVisible()
+    await expect(page.getByRole('article', { name: '案例 9001', exact: true })).toHaveCount(0)
+    await page.goto('/admin/cases?status=all')
+    const row = page.getByRole('article', { name: `案例 ${id}`, exact: true })
     await expect(row).toBeVisible()
     await row.getByText('永久刪除', { exact: true }).click()
     await row.getByRole('button', { name: '確定刪除' }).click()
-    await expect(page.getByRole('cell', { name: String(id), exact: true })).toHaveCount(0)
+    await expect(page.getByRole('article', { name: `案例 ${id}`, exact: true })).toHaveCount(0)
     expect(await withWriteSql((sql) => sql`select 1 from case_submission where id = ${id!}`)).toHaveLength(0)
   } finally {
     await withWriteSql((sql) => sql`delete from case_submission where id = ${id!}`)

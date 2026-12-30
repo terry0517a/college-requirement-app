@@ -2,7 +2,7 @@ import 'server-only'
 import { createHash } from 'node:crypto'
 import type { Sql } from 'postgres'
 import { getWriteSql } from '@/db/write-client'
-import type { CaseResult, Channel } from './types'
+import type { CaseResult, CaseStatus, Channel } from './types'
 
 export type OwnCase = {
   id: number
@@ -15,7 +15,7 @@ export type OwnCase = {
   applyYear: number
   channel: Channel
   result: CaseResult
-  status: 'published' | 'hidden'
+  status: CaseStatus
   createdAt: string
 }
 
@@ -37,7 +37,7 @@ export async function findCaseByToken(sql: Sql, token: string): Promise<OwnCase 
       apply_year: number
       channel: Channel
       result: CaseResult
-      status: 'published' | 'hidden'
+      status: CaseStatus
       created_at: Date
     }[]
   >`

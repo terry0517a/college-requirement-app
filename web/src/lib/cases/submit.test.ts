@@ -38,12 +38,32 @@ afterAll(async () => {
   await sql.end()
 })
 
-test('a valid submission is stored published, counted, and returns a token that is not stored', async () => {
+test('a case with only picked values and numbers is published at once', async () => {
+  const r = await submitCase(sql, { ...good, story: '' }, meta)
+  assert(r.ok === true)
+  expect(r.status).toBe('published')
+  expect(await one`select status from case_submission where id = ${r.id as never}`).toEqual({ status: 'published' })
+  expect(await rows`select id from case_public where id = ${r.id as never}`).toHaveLength(1)
+})
+
+test('a department name typed by hand waits for review', async () => {
+  const r = await submitCase(
+    sql,
+    { ...good, institutionId: '10', programId: '', majorText: 'Economics', applyYear: '2026', channel: 'us_rd', scores: { sat: '1500' }, story: '' },
+    meta,
+  )
+  assert(r.ok === true)
+  expect(r.status).toBe('pending')
+})
+
+test('a valid submission with text is stored pending (not public), counted, and returns a token that is not stored', async () => {
   const r = await submitCase(sql, good, meta)
   assert(r.ok === true)
+  expect(r.status).toBe('pending')
+  expect(await rows`select id from case_public where id = ${r.id as never}`).toHaveLength(0)
   expect(r.token).toMatch(/^[0-9a-f]{64}$/)
   const row = await one`select status, manage_token_hash h from case_submission where id = ${r.id as never}`
-  expect(row.status).toBe('published')
+  expect(row.status).toBe('pending')
   expect(row.h).not.toBe(r.token)
   expect(row.h).toBe(sha256(r.token))
   expect(await one`select value::int v from site_counter where key='cases_submitted'`).toEqual({ v: 4 })
@@ -115,16 +135,16 @@ test('31st attempt within an hour is refused before any checks', async () => {
   expect(ok.ok).toBe(true)
 })
 
-test('rotating the browser on one network is stopped at 30 successful submissions a day', async () => {
-  for (let i = 0; i < 30; i++) {
+test('rotating the browser on one network is stopped at 8 successful submissions a day', async () => {
+  for (let i = 0; i < 8; i++) {
     const r = await submitCase(sql, { ...good, story: `輪換瀏覽器第 ${i} 則` }, { ...meta, ua: `UA-${Math.floor(i / 5)}` })
     expect(r.ok).toBe(true)
   }
-  const blocked = await submitCase(sql, { ...good, story: '第三十一則' }, { ...meta, ua: 'UA-fresh' })
+  const blocked = await submitCase(sql, { ...good, story: '第九則' }, { ...meta, ua: 'UA-fresh' })
   expect(blocked).toEqual({ ok: false, errors: [{ field: 'form', reason: 'rate_limit', code: 'dailyLimit' }] })
   // Another network is unaffected.
-  expect((await submitCase(sql, { ...good, story: '第三十一則' }, { ...meta, ip: '5.6.7.8', ua: 'UA-fresh' })).ok).toBe(true)
-  expect(await one`select count(*)::int n from case_submission where id > 9100`).toEqual({ n: 31 })
+  expect((await submitCase(sql, { ...good, story: '第九則' }, { ...meta, ip: '5.6.7.8', ua: 'UA-fresh' })).ok).toBe(true)
+  expect(await one`select count(*)::int n from case_submission where id > 9100`).toEqual({ n: 9 })
 })
 
 test('rotating the browser on one network is stopped at 120 attempts an hour', async () => {
@@ -137,7 +157,7 @@ test('rotating the browser on one network is stopped at 120 attempts an hour', a
 })
 
 test('two IPv6 addresses in one /64 share the network bucket', async () => {
-  for (let i = 0; i < 30; i++) {
+  for (let i = 0; i < 8; i++) {
     const ip = `2001:db8:1:2::${(i + 1).toString(16)}`
     expect((await submitCase(sql, { ...good, story: `IPv6 第 ${i} 則` }, { ...meta, ip, ua: `UA-${i}` })).ok).toBe(true)
   }

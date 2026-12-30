@@ -152,9 +152,34 @@ test('errors from the action are shown under their fields and the typed text is 
   expect(Number(fd.get('startedAt'))).toBeGreaterThan(0)
 })
 
-test('a successful submission shows the case link and the one-time manage link', async () => {
+test('a case waiting for review says so, has the manage link and no link to a public page', async () => {
+  submit.mockResolvedValue({ status: 'done', id: 9200, token: 'f'.repeat(64), caseStatus: 'pending' })
+  render(ui())
+  fireEvent.click(screen.getByRole('button', { name: '送出' }))
+  expect(await screen.findByText(zh.caseForm.done.pending)).toBeTruthy()
+  expect(screen.getByTestId('manage-link')).toBeTruthy()
+  expect(screen.queryByRole('link', { name: '查看案例' })).toBeNull()
+  expect(screen.queryByText(zh.caseForm.done.published)).toBeNull()
+})
+
+test('school, year, channel and result are marked required; what happens next is said above the button', async () => {
+  const { container } = render(ui())
+  for (const name of ['學校', '申請年份', '申請管道', '結果']) {
+    const field = screen.getByLabelText(name) as HTMLInputElement
+    expect(field.required, name).toBe(true)
+    expect(container.querySelector(`label[for="${field.id}"]`)!.parentElement!.textContent).toBe(`${name}必填`)
+  }
+  expect((screen.getByLabelText('心得') as HTMLTextAreaElement).required).toBe(false)
+  await pickSchool('臺灣大學', '國立臺灣大學')
+  expect((screen.getByLabelText('校系') as HTMLSelectElement).required).toBe(true)
+  const note = screen.getByText(zh.caseForm.beforeSend)
+  const send = screen.getByRole('button', { name: '送出' })
+  expect(note.compareDocumentPosition(send) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+})
+
+test('a published submission shows the case link and the one-time manage link', async () => {
   const token = 'f'.repeat(64)
-  submit.mockResolvedValue({ status: 'done', id: 9200, token })
+  submit.mockResolvedValue({ status: 'done', id: 9200, token, caseStatus: 'published' })
   render(ui())
   await pickSchool('臺灣大學', '國立臺灣大學')
   fireEvent.click(screen.getByRole('button', { name: '送出' }))
@@ -167,7 +192,7 @@ test('a successful submission shows the case link and the one-time manage link',
 })
 
 test('a dropped submission shows only a thank-you, without links', async () => {
-  submit.mockResolvedValue({ status: 'done', id: null, token: null })
+  submit.mockResolvedValue({ status: 'done', id: null, token: null, caseStatus: null })
   render(ui())
   fireEvent.click(screen.getByRole('button', { name: '送出' }))
   expect(await screen.findByText(zh.caseForm.done.thanks)).toBeTruthy()
@@ -231,7 +256,7 @@ test('the honeypot is not reachable by keyboard or screen reader', () => {
 
 test('the success screen and its token are dropped when the page is hidden (Back shows an empty form)', async () => {
   const token = 'e'.repeat(64)
-  submit.mockResolvedValue({ status: 'done', id: 9300, token })
+  submit.mockResolvedValue({ status: 'done', id: 9300, token, caseStatus: 'pending' })
   const page = (mode: 'visible' | 'hidden') => (
     <Activity mode={mode}>
       <CaseForm locale="zh" t={zh.caseForm} c={zh.cases} />
