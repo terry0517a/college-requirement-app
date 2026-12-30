@@ -4,13 +4,17 @@ import { useMemo } from 'react'
 import type { Locale } from '@/i18n/config'
 import type { Dictionary } from '@/i18n/dictionaries'
 import { computeFit, modifiers, summarize, TIER_ORDER } from '@/lib/fit/compute'
+import { latestSieveYear, oldYearOf, specialOf } from '@/lib/fit/special'
 import { useFitData, useProfile } from '@/lib/fit/use-fit'
 import FitReasons from './FitReasons'
 
 // 資料不足 is deliberately not counted: the summary only shows reach/match/safety.
 const SUMMARY_TIERS = TIER_ORDER.filter((t) => t !== 'insufficient')
 
-/** Tier counts for a school's programs matching the profile's fields, e.g. "衝刺 2・適中 1". */
+/**
+ * Taiwan: tier counts of the school's programs in the profile's fields, e.g. "衝刺 2・適中 1", without
+ * special-qualification and old-year ones. US: the school's tier (every program shares its SAT range).
+ */
 export default function FitSummary({
   instId,
   country,
@@ -33,14 +37,21 @@ export default function FitSummary({
       return country === 'TW' || p.code === 'all'
     })
     if (programs.length === 0) return null
-    const counts = summarize(programs.map((p) => computeFit(profile, p, inst)))
+    if (country === 'US') {
+      const { tier } = computeFit(profile, programs[0], inst)
+      return tier === 'insufficient' ? null : labels[tier]
+    }
+    const latest = latestSieveYear(data)
+    const current = programs.filter((p) => !specialOf(p.nameZh) && oldYearOf(p, latest) === null)
+    const counts = summarize(current.map((p) => computeFit(profile, p, inst)))
     const parts = SUMMARY_TIERS.filter((t) => counts[t] > 0).map((t) => `${labels[t]} ${counts[t]}`)
     return parts.length ? parts.join(labels.summarySep) : null
   }, [profile, data, instId, country, labels])
   if (!text) return null
   return (
     <p className="text-sm" data-testid="fit-summary">
-      <span className="text-subtle">{labels.yourFit}</span> {text}
+      <span className="text-subtle">{country === 'US' ? labels.summarySchool : labels.summaryPrograms}</span>
+      {text}
     </p>
   )
 }

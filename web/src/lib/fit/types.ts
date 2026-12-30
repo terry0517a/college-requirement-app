@@ -29,8 +29,10 @@ export type ReasonKey =
   | 'noGrades'
   | 'needGsat'
   | 'missingSubject'
+  | 'missingEitherMaths'
   | 'unknownSubject'
   | 'belowThreshold'
+  | 'eitherMaths'
   | 'belowListening'
   | 'noSieve'
   | 'sieveMargin'
@@ -46,4 +48,13 @@ export type ReasonKey =
   | 'overBudget'
   | 'fixedRate'
 export type Reason = { key: ReasonKey; params: Record<string, string | number>; source?: Prov }
-export type FitResult = { tier: Tier; score: number; approximate: boolean; reasons: Reason[] }
+export type FitResult = {
+  tier: Tier
+  score: number
+  /** Distance to the cut-off in GSAT levels, 0 = exactly on it. Only for ordering a list. */
+  closeness: number
+  /** Budget and research-strength adjustment: breaks ties in a list, never changes the tier. */
+  bonus: number
+  approximate: boolean
+  reasons: Reason[]
+}

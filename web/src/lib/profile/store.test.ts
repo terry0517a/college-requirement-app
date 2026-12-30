@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { emptyProfile } from './schema'
-import { clearProfile, readProfile, snapshotProfile, subscribeProfile, writeProfile } from './store'
+import { blankForm } from './form'
+import { clearDraft, clearProfile, readDraft, readProfile, snapshotDraft, snapshotProfile, subscribeProfile, writeDraft, writeProfile } from './store'
 
 beforeEach(() => window.localStorage.clear())
 
@@ -29,6 +30,30 @@ describe('profile store', () => {
     off()
     writeProfile(emptyProfile())
     expect(cb).toHaveBeenCalledTimes(1)
+  })
+  test('writeProfile reports whether the browser kept it', () => {
+    expect(writeProfile(emptyProfile())).toBe(true)
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('full')
+    })
+    expect(writeProfile(emptyProfile())).toBe(false)
+    spy.mockRestore()
+  })
+  test('a draft is kept beside the profile, notifies, and goes away with it', () => {
+    const cb = vi.fn()
+    const off = subscribeProfile(cb)
+    const draft = { ...blankForm(), gpa: '3.5' }
+    writeDraft(draft)
+    expect(readDraft()).toEqual(draft)
+    expect(snapshotDraft()).not.toBe('')
+    expect(readProfile()).toBeNull()
+    clearDraft()
+    expect(readDraft()).toBeNull()
+    expect(cb).toHaveBeenCalledTimes(2)
+    writeDraft(draft)
+    clearProfile()
+    expect(readDraft()).toBeNull()
+    off()
   })
   test('clearProfile empties the snapshot and notifies', () => {
     const cb = vi.fn()

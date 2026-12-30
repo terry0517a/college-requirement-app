@@ -48,3 +48,25 @@ test('renders nothing when every program is 資料不足', async () => {
   await new Promise((r) => setTimeout(r, 30))
   expect(container.innerHTML).toBe('')
 })
+
+test('special-qualification and old-year programmes are not counted', async () => {
+  const old = prog(3, ['英文'], 5)
+  old.tw.sieve.year = 2024
+  const { container } = await mount({
+    institutions: [inst],
+    programs: [prog(1, ['英文'], 5), { ...prog(2, ['英文'], 5), nameZh: '希望組甲組' }, old],
+  })
+  await waitFor(() => expect(container.querySelector('[data-testid="fit-summary"]')).not.toBeNull())
+  expect(container.textContent).toBe('適配度（校系數）：保底 1')
+})
+
+test('a US school shows its tier, not a count', async () => {
+  const { default: en } = await import('@/i18n/en.json')
+  const us = { ...inst, id: 2, country: 'US' as const, sat: { p25: 1500, p75: 1570, years: [2024], source: prov } }
+  const row = (id: number, code: string) => ({ id, instId: 2, nameZh: null, nameEn: 'x', field: null, code, tw: null })
+  window.localStorage.setItem('profile:v1', JSON.stringify({ ...profile, grades: { system: 'us', gpa: null, sat: { rw: 600, math: 600 }, act: null } }))
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ institutions: [us], programs: [row(1, 'all')] }))))
+  const { default: FitSummary } = await import('./FitSummary')
+  const { container } = render(<FitSummary instId={2} country="US" labels={en.fit} />)
+  await waitFor(() => expect(container.textContent).toBe('Fit: Reach'))
+})

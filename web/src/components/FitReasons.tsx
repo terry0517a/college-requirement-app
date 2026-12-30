@@ -1,7 +1,7 @@
 import type { Locale } from '@/i18n/config'
 import type { Dictionary } from '@/i18n/dictionaries'
 import type { Reason } from '@/lib/fit/types'
-import { formatMoney } from '@/lib/format'
+import { formatMoney, listSep } from '@/lib/format'
 import SourceNote from './SourceNote'
 
 /** Fill {placeholders} in a template; unknown placeholders are left as-is. */
@@ -9,7 +9,32 @@ function fill(template: string, params: Record<string, string>): string {
   return template.replace(/\{(\w+)\}/g, (m, k: string) => params[k] ?? m)
 }
 
-export function reasonText(r: Reason, labels: Dictionary['fit'], locale: Locale = 'zh'): string {
+type Labels = Dictionary['fit']
+
+/** Subject name for the page's language; anything that is not a known subject is shown as it is. */
+export function subjectName(subject: string, labels: Labels): string {
+  return Object.hasOwn(labels.subjects, subject) ? labels.subjects[subject as keyof Labels['subjects']] : subject
+}
+
+/** "英文+自然" -> "英文＋自然合計": several subjects always read as a sum. */
+function subjectSum(subjects: string, labels: Labels, locale: Locale): string {
+  const names = subjects.split('+').map((s) => subjectName(s, labels))
+  if (names.length === 1) return names[0]
+  return fill(labels.reasons.sum, { subjects: names.join(locale === 'zh' ? '＋' : ' + ') })
+}
+
+/** "國文 15, 英文 14" (built in compute.ts) in the page's language. */
+function levelList(raw: string, labels: Labels, locale: Locale): string {
+  return raw
+    .split(', ')
+    .map((x) => {
+      const [subject, level] = x.split(' ')
+      return `${subjectName(subject, labels)} ${level}`
+    })
+    .join(listSep(locale))
+}
+
+export function reasonText(r: Reason, labels: Labels, locale: Locale = 'zh'): string {
   const params: Record<string, string> = {}
   for (const [k, v] of Object.entries(r.params)) params[k] = String(v)
   if (typeof params.basis === 'string' && params.basis in labels.basis) {
@@ -18,6 +43,16 @@ export function reasonText(r: Reason, labels: Dictionary['fit'], locale: Locale 
   for (const k of ['tuition', 'budget'] as const) {
     const v = r.params[k]
     if (typeof v === 'number') params[k] = formatMoney(v, 'USD', locale)
+  }
+  if (params.subject !== undefined) params.subject = subjectName(params.subject, labels)
+  if (params.years !== undefined) params.years = params.years.split(',').join(listSep(locale))
+  if (r.key === 'convertedFromGsat') params.gsat = levelList(params.gsat, labels, locale)
+  if (r.key === 'sieveMargin') {
+    const margin = Number(r.params.margin)
+    params.subjects = subjectSum(params.subjects, labels, locale)
+    params.gap = String(Math.abs(margin))
+    const { sieveBelow, sieveEqual, sieveAbove } = labels.reasons
+    return fill(margin < 0 ? sieveBelow : margin === 0 ? sieveEqual : sieveAbove, params)
   }
   return fill(labels.reasons[r.key], params)
 }
@@ -28,7 +63,7 @@ export default function FitReasons({
   locale = 'zh',
 }: {
   reasons: Reason[]
-  labels: Dictionary['fit']
+  labels: Labels
   locale?: Locale
 }) {
   if (reasons.length === 0) return null

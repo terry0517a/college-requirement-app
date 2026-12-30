@@ -38,9 +38,17 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-async function mount() {
+async function mount(props: { detail?: boolean } = {}) {
   const { default: FitBadge } = await import('./FitBadge')
-  return render(<FitBadge programId={101} country="TW" labels={zh.fit} />)
+  return render(<FitBadge programId={101} country="TW" labels={zh.fit} {...props} />)
+}
+const withProgram = (o: Partial<FitData['programs'][number]>, extra: FitData['programs'] = []): FitData => ({
+  ...data,
+  programs: [{ ...data.programs[0], ...o }, ...extra],
+})
+const stub = (d: FitData) => {
+  window.localStorage.setItem('profile:v1', JSON.stringify(profile))
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(d))))
 }
 
 test('renders nothing without a profile', async () => {
@@ -92,4 +100,31 @@ test('US badge shows the labelled data years list', async () => {
   const { container } = render(<FitBadge programId={1001} country="US" labels={zh.fit} />)
   await waitFor(() => expect(container.querySelector('[data-tier="match"]')).not.toBeNull())
   expect(container.textContent).toContain('2024、2023 年資料')
+})
+
+test('保底 never stands alone: it says it is not an admission', async () => {
+  const tw = data.programs[0].tw!
+  stub(withProgram({ tw: { ...tw, sieve: { ...tw.sieve!, steps: [{ label: 'a', subjects: ['英文'], min: 5 }] } } }))
+  const { container } = await mount()
+  await waitFor(() => expect(container.querySelector('[data-tier="safety"]')).not.toBeNull())
+  expect(container.textContent).toContain('篩選較穩（不等於錄取）')
+})
+
+test('the detailed badge says what the tier compares and what it leaves out', async () => {
+  stub(data)
+  const { container } = await mount({ detail: true })
+  await waitFor(() => expect(container.textContent).toContain(zh.fit.noteTw))
+})
+
+test('a special-qualification programme is labelled', async () => {
+  stub(withProgram({ nameZh: '希望組甲組(文社法)' }))
+  const { container } = await mount()
+  await waitFor(() => expect(container.textContent).toContain(zh.fit.special.required))
+})
+
+test('a programme with only old data says from which year', async () => {
+  const old = data.programs[0]
+  stub(withProgram({ tw: { ...old.tw!, sieve: { ...old.tw!.sieve!, year: 2024 } } }, [{ ...old, id: 102 }]))
+  const { container } = await mount()
+  await waitFor(() => expect(container.textContent).toContain('最近的資料是 2024 年'))
 })

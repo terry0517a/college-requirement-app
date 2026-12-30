@@ -11,9 +11,45 @@ const LISTENING_RANK: Record<string, number> = { A: 3, B: 2, C: 1, F: 0 }
 const round10 = (n: number) => Math.round(n / 10) * 10
 const isGsat = (s: string): s is GsatSubject => (GSAT_SUBJECTS as readonly string[]).includes(s)
 
-const insufficient = (reason: Reason): FitResult => ({ tier: 'insufficient', score: 0, approximate: false, reasons: [reason] })
+const insufficient = (reason: Reason): FitResult => ({ tier: 'insufficient', score: 0, closeness: 0, bonus: 0, approximate: false, reasons: [reason] })
 const reason = (key: Reason['key'], params: Reason['params'] = {}, source?: Prov): Reason =>
   source ? { key, params, source } : { key, params }
+
+/** SAT points that count as one GSAT level when Taiwan and US rows are listed together. Ordering only. */
+const SAT_POINTS_PER_LEVEL = 30
+
+type Step = { margin: number; subjects: string; score: number; min: number }
+/** How one required standard compares with the profile. */
+type Check =
+  | { kind: 'met' }
+  | { kind: 'below'; gap: number; reason: Reason }
+  | { kind: 'missing'; reason: Reason }
+  | { kind: 'unknown'; reason: Reason }
+const EITHER_MATHS = ['數學A', '數學B'] as const
+type Sieve = NonNullable<NonNullable<FitProgram['tw']>['sieve']>
+
+/** The screening step with the smallest margin, or the reason why the steps cannot be compared. */
+function weakestStep(gsat: Partial<Record<GsatSubject, number>>, sieve: Sieve): { step: Step } | { blocked: Reason } {
+  const steps = sieve.steps.filter((s) => s.min !== null)
+  // A step whose subjects could not be identified (empty list) cannot be scored: not enough data.
+  for (const s of steps) {
+    if (s.subjects.length === 0) return { blocked: reason('unknownSubject', { subject: s.label || '—', year: sieve.year }, sieve.source) }
+  }
+  let worst: Step | null = null
+  for (const s of steps) {
+    let total = 0
+    for (const subject of s.subjects) {
+      if (!isGsat(subject)) return { blocked: reason('unknownSubject', { subject }, sieve.source) }
+      const level = gsat[subject]
+      if (level === undefined) return { blocked: reason('missingSubject', { subject }, sieve.source) }
+      total += level
+    }
+    const min = s.min as number
+    const margin = total - min
+    if (worst === null || margin < worst.margin) worst = { margin, subjects: s.subjects.join('+'), score: total, min }
+  }
+  return worst ? { step: worst } : { blocked: reason('noSieve') }
+}
 
 function twFit(profile: Profile, program: FitProgram): FitResult {
   const g = profile.grades
@@ -24,32 +60,64 @@ function twFit(profile: Profile, program: FitProgram): FitResult {
 
   let usedStandardsYear: number | null = null
   const failures: Reason[] = []
+  let shortBy = 0
   const blockers: Reason[] = []
   if (thresholds) {
+    const at = { year: thresholds.year }
+    const checks = new Map<string, Check>()
     for (const [subject, label] of Object.entries(thresholds.values)) {
       if (subject === '英聽') {
-        if (!(label in LISTENING_RANK)) {
-          blockers.push(reason('unknownSubject', { subject, year: thresholds.year }, thresholds.source))
-        } else if (g.listening === null) {
-          blockers.push(reason('missingSubject', { subject, year: thresholds.year }, thresholds.source))
-        } else if (LISTENING_RANK[g.listening] < LISTENING_RANK[label]) {
-          failures.push(reason('belowListening', { subject, label, score: g.listening, year: thresholds.year }, thresholds.source))
+        if (!(label in LISTENING_RANK)) checks.set(subject, { kind: 'unknown', reason: reason('unknownSubject', { subject, ...at }, thresholds.source) })
+        else if (g.listening === null) checks.set(subject, { kind: 'missing', reason: reason('missingSubject', { subject, ...at }, thresholds.source) })
+        else if (LISTENING_RANK[g.listening] < LISTENING_RANK[label]) {
+          checks.set(subject, {
+            kind: 'below',
+            gap: LISTENING_RANK[label] - LISTENING_RANK[g.listening],
+            reason: reason('belowListening', { subject, label, score: g.listening, ...at }, thresholds.source),
+          })
         }
         continue
       }
-      if (!isGsat(subject) || !LABELS.includes(label)) {
-        blockers.push(reason('unknownSubject', { subject, year: thresholds.year }, thresholds.source))
-        continue
-      }
-      const std = standardValue(subject, label as StandardLabel, thresholds.year)
-      if (!std) {
-        blockers.push(reason('unknownSubject', { subject, year: thresholds.year }, thresholds.source))
+      const std = isGsat(subject) && LABELS.includes(label) ? standardValue(subject, label as StandardLabel, thresholds.year) : null
+      if (!isGsat(subject) || !std) {
+        checks.set(subject, { kind: 'unknown', reason: reason('unknownSubject', { subject, ...at }, thresholds.source) })
         continue
       }
       usedStandardsYear = std.year
       const level = g.gsat[subject]
-      if (level === undefined) blockers.push(reason('missingSubject', { subject, year: thresholds.year }, thresholds.source))
-      else if (level < std.value) failures.push(reason('belowThreshold', { subject, label, value: std.value, score: level, year: thresholds.year }, thresholds.source))
+      if (level === undefined) checks.set(subject, { kind: 'missing', reason: reason('missingSubject', { subject, ...at }, thresholds.source) })
+      else if (level < std.value) {
+        checks.set(subject, {
+          kind: 'below',
+          gap: std.value - level,
+          reason: reason('belowThreshold', { subject, label, value: std.value, score: level, ...at }, thresholds.source),
+        })
+      } else checks.set(subject, { kind: 'met' })
+    }
+
+    // Standards for both maths subjects ask for one of them only (CAC general rules, first-stage screening).
+    const maths = EITHER_MATHS.map((s) => checks.get(s))
+    if (maths.every((c) => c !== undefined)) {
+      for (const s of EITHER_MATHS) checks.delete(s)
+      const pair = maths as Check[]
+      const unknown = pair.find((c) => c.kind === 'unknown')
+      const below = pair.filter((c) => c.kind === 'below')
+      if (pair.some((c) => c.kind === 'met')) {
+        // one of the two is met: nothing to report
+      } else if (unknown) {
+        blockers.push(unknown.reason)
+      } else if (below.length === 0) {
+        blockers.push(reason('missingEitherMaths', at, thresholds.source))
+      } else {
+        shortBy = Math.max(shortBy, Math.min(...below.map((c) => c.gap)))
+        failures.push(...below.map((c) => c.reason), reason('eitherMaths', at, thresholds.source))
+      }
+    }
+    for (const c of checks.values()) {
+      if (c.kind === 'below') {
+        shortBy = Math.max(shortBy, c.gap)
+        failures.push(c.reason)
+      } else if (c.kind !== 'met') blockers.push(c.reason)
     }
   }
   const info: Reason[] = []
@@ -57,40 +125,36 @@ function twFit(profile: Profile, program: FitProgram): FitResult {
     info.push(reason('standardsYear', { year: usedStandardsYear }, thresholds.source))
   }
 
-  if (failures.length > 0) return { tier: 'reach', score: -1, approximate: false, reasons: [...failures, ...info] }
-  if (blockers.length > 0) return insufficient(blockers[0])
+  const hasSteps = sieve !== null && sieve.steps.some((s) => s.min !== null)
+  const weakest = hasSteps ? weakestStep(g.gsat, sieve) : null
+  const marginReason = (w: Step) =>
+    reason('sieveMargin', { margin: w.margin, year: sieve!.year, subjects: w.subjects, score: w.score, min: w.min }, sieve!.source)
 
-  const steps = sieve ? sieve.steps.filter((s) => s.min !== null) : []
-  if (!sieve || steps.length === 0) return insufficient(reason('noSieve', thresholds ? { year: thresholds.year } : {}, thresholds?.source))
-
-  // A step whose subjects could not be identified (empty list) cannot be scored: not enough data.
-  for (const step of steps) {
-    if (step.subjects.length === 0) return insufficient(reason('unknownSubject', { subject: step.label || '—', year: sieve.year }, sieve.source))
-  }
-
-  let worst: { margin: number; subjects: string; score: number; min: number } | null = null
-  for (const step of steps) {
-    let total = 0
-    for (const subject of step.subjects) {
-      if (!isGsat(subject)) return insufficient(reason('unknownSubject', { subject }, sieve.source))
-      const level = g.gsat[subject]
-      if (level === undefined) return insufficient(reason('missingSubject', { subject }, sieve.source))
-      total += level
+  if (failures.length > 0) {
+    // Below a required standard is already out; say so for the screening step too when it also falls short.
+    const alsoBelow = weakest && 'step' in weakest && weakest.step.margin < 0 ? weakest.step : null
+    return {
+      tier: 'reach',
+      score: -1,
+      closeness: Math.max(shortBy, alsoBelow ? -alsoBelow.margin : 0),
+      bonus: 0,
+      approximate: false,
+      reasons: [...failures, ...(alsoBelow ? [marginReason(alsoBelow)] : []), ...info],
     }
-    const min = step.min as number
-    const margin = total - min
-    if (worst === null || margin < worst.margin) worst = { margin, subjects: step.subjects.join('+'), score: total, min }
   }
-  const w = worst as NonNullable<typeof worst>
+  if (blockers.length > 0) return insufficient(blockers[0])
+  if (!weakest) return insufficient(reason('noSieve', thresholds ? { year: thresholds.year } : {}, thresholds?.source))
+  if ('blocked' in weakest) return insufficient(weakest.blocked)
+
+  const w = weakest.step
   const tier: Tier = w.margin < 0 ? 'reach' : w.margin <= 2 ? 'match' : 'safety'
   return {
     tier,
     score: w.margin / 3,
+    closeness: Math.abs(w.margin),
+    bonus: 0,
     approximate: false,
-    reasons: [
-      reason('sieveMargin', { margin: w.margin, year: sieve.year, subjects: w.subjects, score: w.score, min: w.min }, sieve.source),
-      ...info,
-    ],
+    reasons: [marginReason(w), ...info],
   }
 }
 
@@ -123,9 +187,12 @@ function usFit(profile: Profile, inst: FitInstitution): FitResult {
   const tier: Tier = sat < p25 ? 'reach' : sat <= p75 ? 'match' : 'safety'
   const mid = (p25 + p75) / 2
   const score = (sat - mid) / Math.max(p75 - p25, 10)
+  const edge = tier === 'safety' ? p75 : p25
   return {
     tier,
     score,
+    closeness: Math.abs(sat - edge) / SAT_POINTS_PER_LEVEL,
+    bonus: 0,
     approximate,
     reasons: [reason('satVsRange', { sat, p25: round10(p25), p75: round10(p75), years: years.join(',') }, source), ...info],
   }
@@ -162,7 +229,7 @@ export function computeFit(profile: Profile, program: FitProgram, inst: FitInsti
   const base = inst.country === 'TW' ? twFit(profile, program) : usFit(profile, inst)
   if (base.tier === 'insufficient') return base
   const m = modifiers(profile, inst)
-  return { ...base, score: base.score + m.delta, reasons: [...base.reasons, ...m.reasons] }
+  return { ...base, score: base.score + m.delta, bonus: m.delta, reasons: [...base.reasons, ...m.reasons] }
 }
 
 export function summarize(results: FitResult[]): Record<Tier, number> {

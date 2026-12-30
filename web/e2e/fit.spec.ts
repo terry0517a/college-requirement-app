@@ -51,6 +51,12 @@ test('converted US result card also shows the original GSAT levels', async ({ pa
   await expect(page.getByText(/原始級分 .*英文 15/).first()).toBeVisible()
 })
 
+test('a result card names the subjects, both totals and the gap', async ({ page }) => {
+  await saveProfile(page)
+  const card = page.getByRole('region', { name: '適中' }).getByRole('listitem').filter({ hasText: '資訊工程學系' }).first()
+  await expect(card).toContainText('數學A：你 15 級分，2026 年最低 15（剛好在最低標準）')
+})
+
 test('corrupted profile does not break pages', async ({ page }) => {
   await page.goto('/zh')
   await page.evaluate(() => localStorage.setItem('profile:v1', '{bad'))

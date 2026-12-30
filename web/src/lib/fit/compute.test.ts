@@ -70,6 +70,55 @@ describe('Taiwan programs', () => {
       tier: 'insufficient', reasons: [{ key: 'missingSubject', params: { subject: '數學A' } }],
     })
   })
+  // CAC 116 general rules, first stage: a programme that sets standards for both maths subjects asks for only one of them.
+  // 2026 standards: 數學A 均標 8, 數學B 均標 5.
+  describe('standards set for both 數學A and 數學B', () => {
+    const either = prog(105, {
+      sieve: { year: 2026, steps: [{ label: '步驟1', subjects: ['英文'], min: 10 }], source: prov },
+      thresholds: thr(2026, { 數學A: '均標', 數學B: '均標' }),
+    })
+    const keys = (profile: Profile) => computeFit(profile, either, ntu).reasons.map((r) => r.key)
+
+    test('meeting one of the two is enough', () => {
+      const r = computeFit(tw({ 英文: 12, 數學A: 5, 數學B: 6 }), either, ntu)
+      expect(r.tier).toBe('match')
+      expect(r.reasons.map((x) => x.key)).toEqual(['sieveMargin'])
+    })
+    test('a student who took only one of them, and meets its standard, passes', () => {
+      expect(computeFit(tw({ 英文: 12, 數學A: 9 }), either, ntu).tier).toBe('match')
+      expect(computeFit(tw({ 英文: 12, 數學B: 5 }), either, ntu).tier).toBe('match')
+    })
+    test('below the only one taken: out, and told that either one would do', () => {
+      const r = computeFit(tw({ 英文: 12, 數學A: 6 }), either, ntu)
+      expect(r.tier).toBe('reach')
+      expect(r.closeness).toBe(2)
+      expect(r.reasons).toMatchObject([
+        { key: 'belowThreshold', params: { subject: '數學A', value: 8, score: 6 } },
+        { key: 'eitherMaths', source: prov },
+      ])
+    })
+    test('below both: out, as far from passing as the nearer of the two', () => {
+      const r = computeFit(tw({ 英文: 12, 數學A: 5, 數學B: 4 }), either, ntu)
+      expect(r.tier).toBe('reach')
+      expect(r.closeness).toBe(1)
+      expect(r.reasons.map((x) => x.key)).toEqual(['belowThreshold', 'belowThreshold', 'eitherMaths'])
+    })
+    test('neither entered: not enough to tell, and the reason names both', () => {
+      expect(computeFit(tw({ 英文: 12 }), either, ntu)).toMatchObject({ tier: 'insufficient', reasons: [{ key: 'missingEitherMaths', source: prov }] })
+    })
+    test('a standard for one of them alone still has to be met', () => {
+      expect(keys(tw({ 英文: 15, 自然: 15, 數學B: 15 }))).toEqual(['sieveMargin'])
+      expect(computeFit(tw({ 英文: 15, 自然: 15, 數學B: 15 }), p101, ntu)).toMatchObject({
+        tier: 'insufficient', reasons: [{ key: 'missingSubject', params: { subject: '數學A' } }],
+      })
+    })
+    test('another subject below its standard is still out, whatever the maths', () => {
+      const both = prog(106, { sieve: either.tw!.sieve, thresholds: thr(2026, { 英文: '頂標', 數學A: '均標', 數學B: '均標' }) })
+      const r = computeFit(tw({ 英文: 12, 數學B: 9 }), both, ntu)
+      expect(r.tier).toBe('reach')
+      expect(r.reasons.map((x) => x.key)).toEqual(['belowThreshold'])
+    })
+  })
   test('insufficient: thresholds pass but no sieve', () => {
     expect(computeFit(tw({ 國文: 15, 英文: 15, 社會: 15 }), p103, ntu).reasons[0].key).toBe('noSieve')
   })
@@ -96,6 +145,19 @@ describe('Taiwan programs', () => {
     expect(computeFit(tw(g), p, ntu).reasons[0]).toMatchObject({ key: 'missingSubject', params: { subject: '英聽' } })
     expect(computeFit(tw(g, 'C'), p, ntu).reasons[0]).toMatchObject({ key: 'belowListening', params: { subject: '英聽', label: 'B', score: 'C' } })
     expect(computeFit(tw(g, 'A'), p, ntu).tier).toBe('match')
+  })
+  test('closeness is the distance to the cut-off; failing both checks counts the larger gap', () => {
+    const near = (g: Partial<Record<GsatSubject, number>>, p = p101) => computeFit(tw(g), p, ntu).closeness
+    expect(near({ 英文: 15, 自然: 15, 數學A: 15 })).toBe(0)
+    expect(near({ 英文: 15, 自然: 15, 數學A: 15 }, withSieve([['數學A', 11]]))).toBe(4)
+    expect(near({ 英文: 13, 自然: 13, 數學A: 14 })).toBe(1)
+    expect(near({ 英文: 12, 自然: 15, 數學A: 15 })).toBe(1)
+    expect(near({ 英文: 12, 自然: 13, 數學A: 10 })).toBe(5)
+  })
+  test('a failed standard still shows the failed screening step', () => {
+    const r = computeFit(tw({ 英文: 12, 自然: 13, 數學A: 15 }), p101, ntu)
+    expect(r.reasons.map((x) => x.key)).toEqual(['belowThreshold', 'sieveMargin'])
+    expect(r.reasons[1].params).toMatchObject({ subjects: '英文+自然', score: 25, min: 26, margin: -1 })
   })
   test('US-system student on a TW program needs GSAT', () => {
     expect(computeFit(usProfile({ sat: { rw: 700, math: 700 } }), p101, ntu).reasons[0].key).toBe('needGsat')
@@ -149,6 +211,8 @@ describe('US programs', () => {
     const rich = computeFit({ ...usProfile(g), fields: ['cs'], budget: { amount: 100000, currency: 'USD' } }, p1001, stanford)
     expect(rich.tier).toBe(base.tier)
     expect(rich.score).toBeCloseTo(base.score + 1)
+    expect(rich.bonus).toBe(1)
+    expect(rich.closeness).toBe(base.closeness)
     const poor = computeFit({ ...usProfile(g), budget: { amount: 1000000, currency: 'TWD' } }, p1001, stanford)
     expect(poor.tier).toBe(base.tier)
     expect(poor.reasons).toContainEqual(expect.objectContaining({ key: 'overBudget' }))
@@ -168,7 +232,7 @@ describe('US programs', () => {
 })
 
 test('summarize counts tiers', () => {
-  const r = (tier: 'reach' | 'match' | 'safety' | 'insufficient') => ({ tier, score: 0, approximate: false, reasons: [] })
+  const r = (tier: 'reach' | 'match' | 'safety' | 'insufficient') => ({ tier, score: 0, closeness: 0, bonus: 0, approximate: false, reasons: [] })
   expect(summarize([r('reach'), r('reach'), r('match'), r('insufficient')])).toEqual({ reach: 2, match: 1, safety: 0, insufficient: 1 })
   expect(TIER_ORDER).toEqual(['reach', 'match', 'safety', 'insufficient'])
 })

@@ -1,20 +1,31 @@
+import type { Locale } from '@/i18n/config'
 import type { Profile } from '@/lib/profile/schema'
 import { displayName } from '@/lib/names'
 import { computeFit } from './compute'
+import { latestSieveYear, oldYearOf, specialOf, type Special, type SpecialKind } from './special'
 import type { FitData, FitInstitution, FitProgram, FitResult, Tier } from './types'
 
-export type ResultRow = { program: FitProgram; inst: FitInstitution; fit: FitResult }
+export type ResultRow = {
+  program: FitProgram
+  inst: FitInstitution
+  fit: FitResult
+  special: Special | null
+  /** Year of the newest data when it is older than the newest screening year on the site. */
+  oldYear: number | null
+}
+export type ResultGroups = { tiers: Record<Tier, ResultRow[]>; special: ResultRow[]; old: ResultRow[] }
+export type SortKey = 'closest' | 'school'
 
 /**
- * Programs in scope grouped by tier. With interest fields: only programs of those fields;
- * without: all Taiwan programs and only whole-school (code 'all') US rows.
- * Each group is sorted by score descending, then school name, then program id.
+ * Programs in scope with their fit. The scope is one chosen field, else the interest fields, else
+ * all Taiwan programs and only whole-school (code 'all') US rows.
  */
-export function buildResults(profile: Profile, data: FitData[]): Record<Tier, ResultRow[]> {
-  const out: Record<Tier, ResultRow[]> = { reach: [], match: [], safety: [], insufficient: [] }
-  const wanted = new Set(profile.fields)
+export function buildRows(profile: Profile, data: FitData[], field: string | null = null): ResultRow[] {
+  const out: ResultRow[] = []
+  const wanted = new Set(field ? [field] : profile.fields)
   for (const d of data) {
     const insts = new Map(d.institutions.map((i) => [i.id, i]))
+    const latest = latestSieveYear(d)
     for (const program of d.programs) {
       const inst = insts.get(program.instId)
       if (!inst) continue
@@ -23,16 +34,51 @@ export function buildResults(profile: Profile, data: FitData[]): Record<Tier, Re
           ? program.field !== null && wanted.has(program.field)
           : inst.country === 'TW' || program.code === 'all'
       if (!inScope) continue
-      const fit = computeFit(profile, program, inst)
-      out[fit.tier].push({ program, inst, fit })
+      out.push({
+        program,
+        inst,
+        fit: computeFit(profile, program, inst),
+        special: inst.country === 'TW' ? specialOf(program.nameZh) : null,
+        oldYear: oldYearOf(program, latest),
+      })
     }
   }
-  const school = (r: ResultRow) => displayName('zh', r.inst.nameZh, r.inst.nameEn)
-  for (const rows of Object.values(out)) {
-    rows.sort(
-      (a, b) =>
-        b.fit.score - a.fit.score || school(a).localeCompare(school(b)) || a.program.id - b.program.id,
-    )
+  return out
+}
+
+/** Splits rows into the tiers and the two groups that are not ordinary choices this year. */
+export function groupRows(rows: ResultRow[], qualifiesFor: readonly SpecialKind[]): ResultGroups {
+  const out: ResultGroups = { tiers: { reach: [], match: [], safety: [], insufficient: [] }, special: [], old: [] }
+  for (const row of rows) {
+    if (row.oldYear !== null) out.old.push(row)
+    else if (row.special && !qualifiesFor.includes(row.special.kind)) out.special.push(row)
+    else out.tiers[row.fit.tier].push(row)
   }
   return out
+}
+
+const norm = (s: string) => s.toLowerCase().replaceAll('臺', '台')
+
+/** Every word of the query occurs in the school's or the programme's names; 臺 and 台 match each other. */
+export function matchesText(row: ResultRow, q: string): boolean {
+  const words = norm(q).split(/\s+/).filter(Boolean)
+  if (words.length === 0) return true
+  const { inst, program } = row
+  const text = norm([inst.nameZh, inst.nameEn, program.nameZh, program.nameEn].filter(Boolean).join('\n'))
+  return words.every((w) => text.includes(w))
+}
+
+/** 'closest': nearest to the cut-off first, then budget/strength, then school. Returns a new array. */
+export function sortRows(rows: ResultRow[], sort: SortKey, locale: Locale): ResultRow[] {
+  const collator = new Intl.Collator(locale === 'zh' ? 'zh-TW' : 'en')
+  const school = new Map<number, string>()
+  for (const r of rows) school.set(r.inst.id, displayName(locale, r.inst.nameZh, r.inst.nameEn))
+  const bySchool = (a: ResultRow, b: ResultRow) =>
+    a.inst.id === b.inst.id ? 0 : collator.compare(school.get(a.inst.id)!, school.get(b.inst.id)!)
+  const unknown = (r: ResultRow) => (r.fit.tier === 'insufficient' ? 1 : 0)
+  const byDistance = (a: ResultRow, b: ResultRow) =>
+    unknown(a) - unknown(b) || a.fit.closeness - b.fit.closeness || b.fit.bonus - a.fit.bonus
+  return [...rows].sort((a, b) =>
+    (sort === 'school' ? bySchool(a, b) || byDistance(a, b) : byDistance(a, b) || bySchool(a, b)) || a.program.id - b.program.id,
+  )
 }
