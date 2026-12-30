@@ -5,7 +5,7 @@ const DATE = /\d{4}-\d{2}-\d{2}/
 test('school pages 1, 10, 11 have every section with source and date', async ({ page }) => {
   for (const id of [1, 10, 11]) {
     await page.goto(`/zh/schools/${id}`)
-    for (const h of ['錄取要求', '強項', '費用', '來源'])
+    for (const h of ['錄取要求', '強項', '學雜費', '來源'])
       await expect(page.getByRole('heading', { level: 2, name: h }), `school ${id} ${h}`).toBeVisible()
     const main = page.locator('main')
     await expect(main).toContainText('來源')
@@ -13,9 +13,9 @@ test('school pages 1, 10, 11 have every section with source and date', async ({ 
   }
 })
 
-test('school 11 SAT block shows the no-data string', async ({ page }) => {
+test('school 11 SAT block explains the missing scores', async ({ page }) => {
   await page.goto('/zh/schools/11')
-  await expect(page.locator('#admissions')).toContainText('資料不足')
+  await expect(page.locator('#admissions')).toContainText('沒有回報 SAT／ACT 分數')
 })
 
 test('program 101 shows review items and the sieve table', async ({ page }) => {

@@ -27,6 +27,10 @@ export type SchoolDetail = {
     hasApply: boolean
     hasSieve: boolean
     hasDistribution: boolean
+    /** Newest placement (tw_distribution) year and its minimum score. */
+    distribution: { year: number; minScore: number | null } | null
+    /** Has data, but none from the newest year of any admission route at this school. */
+    oldOnly: boolean
   }[]
   /** Taiwan only: provenance of the program table (one entry per source). */
   twSources: Prov[]
@@ -43,10 +47,13 @@ export type SchoolDetail = {
     fetchedAt: string
   } | null
   strengths: {
-    fields: { name: string; works: number; rank: number; of: number }[]
+    /** Paper counts summed over the school's stored (top 10) topics. */
+    fields: { name: string; works: number }[]
     topics: { name: string; field: string; works: number }[]
     source: Src | null
     fetchedAt: string | null
+    /** The OpenAlex job has already looked this school up. */
+    checked: boolean
   }
   sources: { block: 'institution' | 'admission' | 'cost' | 'stat' | 'strength'; name: string; url: string; fetchedAt: string }[]
 }
@@ -75,6 +82,7 @@ type InstRow = {
   source_name: string
   source_url: string
   fetched_at: Date | string
+  openalex_checked: boolean
 }
 type ProgRow = {
   id: number
@@ -84,9 +92,10 @@ type ProgRow = {
   field_code: string | null
   f_zh: string | null
   f_en: string | null
-  has_apply: boolean
+  apply_year: number | null
   has_sieve: boolean
-  has_dist: boolean
+  dist_year: number | null
+  dist_score: number | null
 }
 type ProvRow = { name: string; url: string; fetched_at: Date | string }
 
@@ -142,34 +151,52 @@ export async function getUsAdmission(allProgramId: number): Promise<UsAdmission>
 export async function getSchool(id: number): Promise<SchoolDetail | null> {
   const [inst] = await sql<InstRow[]>`
     select i.id, i.country_code, i.name_zh, i.name_en, i.control, i.city, i.region, i.web_url,
-           s.name as source_name, s.url as source_url, i.fetched_at
+           s.name as source_name, s.url as source_url, i.fetched_at,
+           i.openalex_checked_at is not null as openalex_checked
     from institution i join source s on s.id = i.source_id
     where i.id = ${id} and exists (select 1 from program x where x.institution_id = i.id)`
   if (!inst) return null
   const country = inst.country_code
 
+  // Taiwan: by field, then name. US: the school-level 'all' program first, then by code.
   const progs = await sql<ProgRow[]>`
     select p.id, p.code, p.name_zh, p.name_en, p.field_code, f.name_zh as f_zh, f.name_en as f_en,
-      (exists (select 1 from admission_stat a where a.program_id = p.id and a.pathway = 'tw_apply')
-        or exists (select 1 from admission_requirement r where r.program_id = p.id and r.pathway = 'tw_apply')) as has_apply,
-      exists (select 1 from admission_stat a where a.program_id = p.id and a.pathway = 'tw_apply'
-        and a.sieve is not null and jsonb_array_length(a.sieve) > 0) as has_sieve,
-      exists (select 1 from admission_stat a where a.program_id = p.id and a.pathway = 'tw_distribution') as has_dist
-    from program p left join field f on f.code = p.field_code
+      greatest(a.year, r.year) as apply_year, coalesce(a.has_sieve, false) as has_sieve,
+      d.year as dist_year, d.min_score as dist_score
+    from program p
+    left join field f on f.code = p.field_code
+    left join lateral (
+      select max(x.year) as year, bool_or(x.sieve is not null and jsonb_array_length(x.sieve) > 0) as has_sieve
+      from admission_stat x where x.program_id = p.id and x.pathway = 'tw_apply') a on true
+    left join lateral (
+      select max(x.year) as year from admission_requirement x
+      where x.program_id = p.id and x.pathway = 'tw_apply') r on true
+    left join lateral (
+      select x.year, x.min_score::float8 as min_score from admission_stat x
+      where x.program_id = p.id and x.pathway = 'tw_distribution'
+      order by x.year desc, x.fetched_at desc, x.id desc limit 1) d on true
     where p.institution_id = ${id}
     order by (${country} = 'US' and p.code = 'all') desc,
              case when ${country} = 'US' then p.code end,
+             f.sort nulls last,
              coalesce(p.name_zh, p.name_en), p.id`
 
+  // Applications and placement publish at different times of the year, so each route has its own
+  // newest year: a placement-only program is not "old" because application rules are already out.
+  const newestApply = Math.max(...progs.map((p) => p.apply_year ?? 0))
+  const newestDist = Math.max(...progs.map((p) => p.dist_year ?? 0))
   const programs = progs.map((p) => ({
     id: p.id,
     code: p.code,
     nameZh: p.name_zh,
     nameEn: p.name_en,
     field: p.field_code && p.f_zh !== null && p.f_en !== null ? { code: p.field_code, nameZh: p.f_zh, nameEn: p.f_en } : null,
-    hasApply: p.has_apply,
+    hasApply: p.apply_year !== null,
     hasSieve: p.has_sieve,
-    hasDistribution: p.has_dist,
+    hasDistribution: p.dist_year !== null,
+    distribution: p.dist_year === null ? null : { year: p.dist_year, minScore: p.dist_score },
+    oldOnly:
+      (p.apply_year !== null || p.dist_year !== null) && p.apply_year !== newestApply && p.dist_year !== newestDist,
   }))
 
   // Taiwan: provenance of the program rows shown in the table.
@@ -234,18 +261,9 @@ export async function getSchool(id: number): Promise<SchoolDetail | null> {
       }
     : null
 
-  const fieldRows = await sql<{ name: string; works: number; rank: number; of: number }[]>`
-    with t as (
-      select st.institution_id, st.field_name, sum(st.works_count)::int as works
-      from strength st
-      where exists (select 1 from program p where p.institution_id = st.institution_id)
-      group by st.institution_id, st.field_name),
-    r as (
-      select t.*, rank() over (partition by field_name order by works desc)::int as rk,
-             count(*) over (partition by field_name)::int as n
-      from t)
-    select field_name as name, works, rk as rank, n as of from r
-    where institution_id = ${id} order by works desc, field_name limit 5`
+  const fieldRows = await sql<{ name: string; works: number }[]>`
+    select field_name as name, sum(works_count)::int as works from strength
+    where institution_id = ${id} group by field_name order by works desc, field_name limit 5`
   const topicRows = await sql<{ name: string; field: string; works: number }[]>`
     select topic_name as name, field_name as field, works_count as works
     from strength where institution_id = ${id} order by rank, topic_name limit 10`
@@ -258,6 +276,7 @@ export async function getSchool(id: number): Promise<SchoolDetail | null> {
     topics: topicRows,
     source: ss ? { name: ss.name, url: ss.url } : null,
     fetchedAt: ss ? iso(ss.fetched_at) : null,
+    checked: inst.openalex_checked,
   }
 
   const sources: SchoolDetail['sources'] = [

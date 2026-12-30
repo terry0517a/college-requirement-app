@@ -46,11 +46,16 @@ export async function searchInstitutionsCached(
   return searchInstitutions({ q, region, field, control, maxTuition, size, page }, locale)
 }
 
+// School and program data changes at most weekly and nothing revalidates these tags after an
+// import, so time alone refreshes them: 'days' = checked again after a day, kept for up to a week.
+// An id that does not exist yet is only remembered for hours.
 export async function getSchoolCached(id: number) {
   'use cache'
-  cacheLife('hours')
   cacheTag('institutions', `school-${id}`)
-  return getSchool(id)
+  const school = await getSchool(id)
+  if (school) cacheLife('days')
+  else cacheLife('hours')
+  return school
 }
 
 export async function listSchoolIdsForPrerender(limit: number, fallback = true) {
@@ -62,9 +67,11 @@ export async function listSchoolIdsForPrerender(limit: number, fallback = true) 
 
 export async function getProgramCached(id: number) {
   'use cache'
-  cacheLife('hours')
   cacheTag('institutions', `program-${id}`)
-  return getProgram(id)
+  const program = await getProgram(id)
+  if (program) cacheLife('days')
+  else cacheLife('hours')
+  return program
 }
 
 export async function listProgramIdsForPrerender(limit: number, fallback = true) {
@@ -119,9 +126,11 @@ export async function countCasesForProgramsCached(ids: number[]) {
   return countCasesForPrograms([...new Set(ids)].sort((a, b) => a - b))
 }
 
+// 'days' as well: this block is part of every school and program page, and the shortest-lived
+// entry sets the lifetime of the whole page.
 export async function recentCasesCached(institutionId: number, programId: number | null) {
   'use cache'
-  cacheLife('hours')
+  cacheLife('days')
   cacheTag('cases')
   return recentCases(institutionId, programId)
 }

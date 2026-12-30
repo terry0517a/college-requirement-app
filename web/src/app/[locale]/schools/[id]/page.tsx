@@ -1,5 +1,4 @@
 import type { Metadata } from 'next'
-import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { hasLocale, locales, type Locale } from '@/i18n/config'
 import { getDictionary, type Dictionary } from '@/i18n/dictionaries'
@@ -13,6 +12,7 @@ import CaseSection from '@/components/CaseSection'
 import CompareButton from '@/components/CompareButton'
 import FitSummary, { FitBudgetNote } from '@/components/FitSummary'
 import NoData from '@/components/NoData'
+import ProgramList from '@/components/ProgramList'
 import SchoolToc from '@/components/SchoolToc'
 import UsAdmissionTable from '@/components/UsAdmissionTable'
 import SourceNote from '@/components/SourceNote'
@@ -70,7 +70,9 @@ function SchoolView({ school, locale, dict }: { school: SchoolDetail; locale: Lo
   const usFields = [
     ...new Set(school.programs.filter((p) => p.field).map((p) => fieldName(p.field!))),
   ]
-  const th = 'px-3 py-2.5 text-left font-medium whitespace-nowrap'
+  const zeroTuition = school.costs.some((c) => c.local === 0 || c.outOfState === 0)
+  const money = (n: number | null, currency: string) => `${formatMoney(n, currency, locale)}${n === 0 ? '*' : ''}`
+  const th = 'px-3 py-2.5 text-left align-bottom font-medium'
   const td = 'px-3 py-2.5 whitespace-nowrap'
   const blockLabel = {
     institution: t.blockInstitution,
@@ -144,45 +146,21 @@ function SchoolView({ school, locale, dict }: { school: SchoolDetail; locale: Lo
             )
           ) : (
             <>
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b border-line">
-                      <th className={th}>{t.programName}</th>
-                      <th className={th}>{t.field}</th>
-                      <th className={th}>{t.badgeApply}</th>
-                      <th className={th}>{t.badgeSieve}</th>
-                      <th className={th}>{t.badgeDistribution}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {school.programs.map((p) => {
-                      const none = !p.hasApply && !p.hasSieve && !p.hasDistribution
-                      return (
-                        <tr key={p.id} className="border-b border-line">
-                          <td className="min-w-[9rem] px-3 py-2.5">
-                            <Link href={`/${locale}/programs/${p.id}`} prefetch={false} className="text-brand hover:underline">
-                              {displayName(locale, p.nameZh, p.nameEn)}
-                            </Link>
-                          </td>
-                          <td className={td}>{p.field ? fieldName(p.field) : '—'}</td>
-                          {none ? (
-                            <td className={`${td} text-subtle`} colSpan={3}>
-                              {dict.common.noData}
-                            </td>
-                          ) : (
-                            <>
-                              <Badge on={p.hasApply} label={t.badgeApply} className={td} />
-                              <Badge on={p.hasSieve} label={t.badgeSieve} className={td} />
-                              <Badge on={p.hasDistribution} label={t.badgeDistribution} className={td} />
-                            </>
-                          )}
-                        </tr>
-                      )
-                    })}
-                  </tbody>
-                </table>
-              </div>
+              <ProgramList
+                rows={school.programs.map((p) => ({
+                  id: p.id,
+                  nameZh: p.nameZh,
+                  nameEn: p.nameEn,
+                  field: p.field && { code: p.field.code, label: fieldName(p.field) },
+                  hasApply: p.hasApply,
+                  hasSieve: p.hasSieve,
+                  distribution: p.distribution,
+                  oldOnly: p.oldOnly,
+                }))}
+                locale={locale}
+                labels={t}
+                noData={dict.common.noData}
+              />
               {school.twSources.map((s) => (
                 <SourceNote key={`${s.name}-${s.url}`} name={s.name} url={s.url} fetchedAt={s.fetchedAt} locale={locale} labels={labels} />
               ))}
@@ -205,29 +183,29 @@ function SchoolView({ school, locale, dict }: { school: SchoolDetail; locale: Lo
         </section>
 
         <section id="costs" className="scroll-mt-16 space-y-4">
-          <h2 className="section-title">{t.costs}</h2>
+          <h2 className="section-title">{t.costsTitle}</h2>
           {i.country === 'US' && school.costs.length > 0 ? (
             <>
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b border-line">
-                      <th className={th}>{t.year}</th>
-                      <th className={th}>{t.local}</th>
-                      <th className={th}>{t.outOfState}</th>
+              <table className="w-full text-sm">
+                <caption className="sr-only">{t.costsCaption}</caption>
+                <thead>
+                  <tr className="border-b border-line">
+                    <th scope="col" className={th}>{t.dataYear}{t.dataYearExample}</th>
+                    <th scope="col" className={th}>{t.local}</th>
+                    <th scope="col" className={th}>{t.outOfState}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {school.costs.map((c) => (
+                    <tr key={c.year} className="border-b border-line">
+                      <th scope="row" className={`${td} text-left font-normal`}>{c.year}</th>
+                      <td className={td}>{money(c.local, c.currency)}</td>
+                      <td className={td}>{money(c.outOfState, c.currency)}</td>
                     </tr>
-                  </thead>
-                  <tbody>
-                    {school.costs.map((c) => (
-                      <tr key={c.year} className="border-b border-line">
-                        <td className={td}>{c.year}</td>
-                        <td className={td}>{formatMoney(c.local, c.currency, locale)}</td>
-                        <td className={td}>{formatMoney(c.outOfState, c.currency, locale)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                  ))}
+                </tbody>
+              </table>
+              {zeroTuition && <p className="text-xs text-subtle">{t.tuitionZero}</p>}
               <p className="text-xs text-subtle">{t.costNote}</p>
               <FitBudgetNote instId={i.id} country={i.country} labels={dict.fit} locale={locale} />
               {school.costSources.map((x) => (
@@ -235,11 +213,12 @@ function SchoolView({ school, locale, dict }: { school: SchoolDetail; locale: Lo
               ))}
             </>
           ) : (
-            <NoData label={dict.common.noData} />
+            <NoData label={i.country === 'TW' ? t.tuitionTw : dict.common.noData} />
           )}
           {school.stat && (
-            <div className="space-y-1">
-              <dl className="grid grid-cols-[auto_minmax(0,1fr)] [&_dd]:[overflow-wrap:anywhere] gap-x-6 gap-y-2 text-sm">
+            <div className="space-y-2 pt-2">
+              <h3 className="text-sm font-semibold">{t.schoolStats}</h3>
+              <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-6 sm:grid-cols-[auto_minmax(0,1fr)] [&_dd]:whitespace-nowrap [&_dd]:tabular-nums gap-y-2 text-sm">
                 {school.stat.studentSize !== null && (
                   <>
                     <dt className="text-subtle">{t.students}</dt>
@@ -302,13 +281,5 @@ function SchoolView({ school, locale, dict }: { school: SchoolDetail; locale: Lo
         </section>
       </div>
     </div>
-  )
-}
-
-function Badge({ on, label, className }: { on: boolean; label: string; className: string }) {
-  return (
-    <td className={className}>
-      {on ? <span className="chip">{label}</span> : <span className="text-subtle">—</span>}
-    </td>
   )
 }

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { sql } from '@/db/client'
 import { getSchool, listSchoolIdsForPrerender, parseId } from './school'
 
 test('parseId', () => {
@@ -33,11 +34,21 @@ test('school without scores has null sat/act', async () => {
   const s = (await getSchool(11))!
   expect(s.us!.years.every((y) => y.sat === null && y.act === null)).toBe(true)
 })
-test('strength ranks are site-relative', async () => {
+test('strengths are paper counts per field, without a site ranking', async () => {
   const ntu = (await getSchool(1))!
-  const su = (await getSchool(10))!
-  expect(ntu.strengths.fields.find((f) => f.name === 'Medicine')).toMatchObject({ rank: 1, of: 2 })
-  expect(su.strengths.fields.find((f) => f.name === 'Computer Science')).toMatchObject({ rank: 1, of: 2 })
+  expect(ntu.strengths.fields.slice(0, 2)).toEqual([
+    { name: 'Medicine', works: 800 },
+    { name: 'Computer Science', works: 200 },
+  ])
+})
+test('empty strengths say whether OpenAlex was already checked', async () => {
+  expect((await getSchool(11))!.strengths).toMatchObject({ fields: [], checked: false })
+  await sql`update institution set openalex_checked_at = now() where id = 11`
+  try {
+    expect((await getSchool(11))!.strengths).toMatchObject({ fields: [], checked: true })
+  } finally {
+    await sql`update institution set openalex_checked_at = null where id = 11`
+  }
 })
 test('prerender ids: visible schools only, at least one', async () => {
   const ids = await listSchoolIdsForPrerender(5)
@@ -50,7 +61,52 @@ test('prerender ids: no fallback id when asked', async () => {
   expect(await listSchoolIdsForPrerender(0, false)).toEqual([])
   expect(await listSchoolIdsForPrerender(0)).toEqual([1])
 })
-test('TW programs are in name order', async () => {
+test('TW programs are ordered by field, then name', async () => {
   const s = (await getSchool(1))!
-  expect(s.programs.map((p) => p.nameZh)).toEqual(['歷史學系', '資訊工程學系', '醫學系'])
+  // field.sort: cs 1, health 12, humanities 15
+  expect(s.programs.map((p) => p.nameZh)).toEqual(['資訊工程學系', '醫學系', '歷史學系'])
+})
+test('newest placement score and its year come with each program', async () => {
+  const by = Object.fromEntries((await getSchool(1))!.programs.map((p) => [p.nameZh, p]))
+  expect(by['資訊工程學系'].distribution).toEqual({ year: 2026, minScore: 62.75 })
+  expect(by['歷史學系'].distribution).toBeNull()
+})
+
+describe('programs with only old data', () => {
+  const ids = [7001, 7002, 7003, 7004, 7005]
+  const clean = async () => {
+    await sql`delete from admission_stat where program_id = any(${ids})`
+    await sql`delete from admission_requirement where program_id = any(${ids})`
+    await sql`delete from program where id = any(${ids})`
+  }
+  beforeAll(async () => {
+    await clean()
+    await sql`insert into program (id, institution_id, name_zh, field_code, source_id, source_url, fetched_at)
+      select x.id, 2, x.name, x.field, 2, 'https://www.uac.edu.tw/', now()
+      from (values (7001, '新學系', 'cs'), (7002, '舊學系', 'cs'), (7003, '只有分發學系', 'cs'),
+                   (7004, '舊分發學系', 'cs'), (7005, '無領域學系', null)) as x(id, name, field)`
+    await sql`insert into admission_requirement (program_id, year, pathway, system_code, requirement, source_id, source_url, fetched_at)
+      select x.id, x.year, 'tw_apply', 'tw_gsat', '{}'::jsonb, 3, 'https://www.cac.edu.tw/', now()
+      from (values (7001, 2027), (7001, 2024), (7002, 2024), (7005, 2027)) as x(id, year)`
+    await sql`insert into admission_stat (program_id, year, pathway, min_score, subjects, source_id, source_url, fetched_at)
+      select x.id, x.year, 'tw_distribution', x.score, '[]'::jsonb, 2, 'https://www.uac.edu.tw/', now()
+      from (values (7003, 2026, 50.5), (7004, 2025, 40.0)) as x(id, year, score)`
+  })
+  afterAll(clean)
+
+  test('each admission route is compared with its own newest year', async () => {
+    const s = (await getSchool(2))!
+    const old = Object.fromEntries(s.programs.map((p) => [p.nameZh, p.oldOnly]))
+    expect(old).toEqual({
+      新學系: false,
+      舊學系: true,
+      只有分發學系: false, // 2026 is the newest placement year, though applications already have 2027
+      舊分發學系: true,
+      無領域學系: false,
+      建築學系: false, // no data at all is not "old data"
+    })
+  })
+  test('programs without a field come last', async () => {
+    expect((await getSchool(2))!.programs.at(-1)!.nameZh).toBe('無領域學系')
+  })
 })
