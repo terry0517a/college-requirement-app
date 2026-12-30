@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import type { Locale } from '@/i18n/config'
 import { breadcrumbJsonLd, type Crumb } from '@/lib/seo'
+import JsonLd from './JsonLd'
 
 /**
  * The way back up. `trail` runs from the top to the current page: every level above this page is
@@ -11,11 +12,7 @@ export default function Breadcrumbs({ locale, label, trail }: { locale: Locale; 
   const above = trail.slice(0, -1)
   return (
     <>
-      {/* Names come from the data sources; "<" is escaped so that no name could close the script tag. */}
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd(locale, trail)).replace(/</g, '\\u003c') }}
-      />
+      <JsonLd data={breadcrumbJsonLd(locale, trail)} />
       <nav aria-label={label} className="text-sm text-subtle">
         <ol className="flex flex-wrap items-center gap-x-2">
           {above.map((c) => (

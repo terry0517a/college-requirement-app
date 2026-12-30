@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { hasLocale, htmlLang } from '@/i18n/config'
 import { getDictionary } from '@/i18n/dictionaries'
+import JsonLd from '@/components/JsonLd'
 import SearchForm from '@/components/SearchForm'
 import { getFields } from '@/lib/data'
 import { pageMetadata } from '@/lib/seo'
@@ -47,11 +48,7 @@ export default async function HomePage({ params }: PageProps<'/[locale]'>) {
   }
   return (
     <div className="space-y-14">
-      {/* Our own strings only; "<" is escaped so that no text could ever close the script tag. */}
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c') }}
-      />
+      <JsonLd data={jsonLd} />
       {/* grid-cols-1 is minmax(0, 1fr): without it large text widens the column past the screen. */}
       <section className="grid grid-cols-1 gap-x-12 gap-y-10 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:pt-6">
         <div>

@@ -56,6 +56,10 @@ for (const p of PAGES) {
   })
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const structuredData = async (page: Page): Promise<any[]> =>
+  (await page.locator('script[type="application/ld+json"]').allTextContents()).map((x) => JSON.parse(x))
+
 test('a programme description names only the blocks that hold data', async ({ page }) => {
   const description = async (path: string) => {
     await page.goto(path)
@@ -117,11 +121,28 @@ test.describe('the way back up', () => {
     const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' })
     await expect(crumbs.getByRole('link')).toHaveText(['Explore schools'])
     await expect(crumbs.getByRole('link')).toHaveAttribute('href', '/en/explore')
-    const ld = JSON.parse((await page.locator('script[type="application/ld+json"]').textContent())!)
+    const ld = (await structuredData(page)).find((d) => d['@type'] === 'BreadcrumbList')!
     expect(ld.itemListElement.map((i: { name: string; item: string }) => [i.name, new URL(i.item).pathname])).toEqual([
       ['Explore schools', '/en/explore'],
       ['Stanford University', '/en/schools/10'],
     ])
+  })
+
+  test('a school page describes the school to search engines', async ({ page }) => {
+    await page.goto('/en/schools/10')
+    expect((await structuredData(page)).find((d) => d['@type'] === 'CollegeOrUniversity')).toEqual({
+      '@context': 'https://schema.org',
+      '@type': 'CollegeOrUniversity',
+      name: 'Stanford University',
+      url: 'https://www.stanford.edu/',
+      address: { '@type': 'PostalAddress', addressCountry: 'US', addressRegion: 'CA', addressLocality: 'Stanford' },
+    })
+    await page.goto('/zh/schools/1')
+    expect((await structuredData(page)).find((d) => d['@type'] === 'CollegeOrUniversity')).toMatchObject({
+      name: '國立臺灣大學',
+      alternateName: 'National Taiwan University',
+      url: 'https://www.ntu.edu.tw/',
+    })
   })
 
   test('the path wraps on a phone instead of widening the page', async ({ page }) => {

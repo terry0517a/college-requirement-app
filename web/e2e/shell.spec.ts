@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 
 const NAV = {
-  zh: ['探索', '比較', '案例', '我的檔案', '結果', '關於'],
+  zh: ['探索', '比較', '案例', '個人檔案', '結果', '關於'],
   en: ['Explore', 'Compare', 'Cases', 'Profile', 'Results', 'About'],
 } as const
 
@@ -218,7 +218,7 @@ test.describe('without JavaScript', () => {
     // Playwright's text selectors skip <noscript>, so read the element itself.
     // Every page that stays empty without it is named; measured with JavaScript off on each kind of page.
     expect(await page.locator('noscript p').textContent()).toBe(
-      '探索、比較、案例、我的檔案、結果和回報錯誤這幾頁需要開啟 JavaScript 才能使用；首頁、關於本站、學校與校系頁面不需要。',
+      '探索、比較、案例、個人檔案、結果和回報錯誤這幾頁需要開啟 JavaScript 才能使用；首頁、關於本站、學校與校系頁面不需要。',
     )
     await page.goto('/en/schools/1')
     await expect(page.locator('noscript p')).toBeVisible()

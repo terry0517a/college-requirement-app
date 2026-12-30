@@ -5,13 +5,14 @@ import { getDictionary, type Dictionary } from '@/i18n/dictionaries'
 import { getSchoolCached, listSchoolIdsForPrerender } from '@/lib/data'
 import { fillTemplate, formatMoney, formatPercent, listSep } from '@/lib/format'
 import { reportHref } from '@/lib/report-link'
-import { pageMetadata } from '@/lib/seo'
+import { pageMetadata, schoolJsonLd } from '@/lib/seo'
 import { safeHttpUrl } from '@/lib/url'
 import { displayName } from '@/lib/names'
 import { parseId } from '@/lib/ids'
 import type { SchoolDetail } from '@/lib/queries/school'
 import Link from 'next/link'
 import Breadcrumbs from '@/components/Breadcrumbs'
+import JsonLd from '@/components/JsonLd'
 import CaseSection from '@/components/CaseSection'
 import CompareButton from '@/components/CompareButton'
 import FitSummary, { FitBudgetNote } from '@/components/FitSummary'
@@ -95,6 +96,7 @@ function SchoolView({ school, locale, dict }: { school: SchoolDetail; locale: Lo
       <SchoolToc items={toc} label={t.toc} />
       <div className="min-w-0 flex-1 space-y-12 pt-4 lg:pt-0">
         <section id="summary" className="scroll-mt-16 space-y-4">
+          <JsonLd data={schoolJsonLd({ ...i, webUrl }, locale)} />
           <Breadcrumbs
             locale={locale}
             label={dict.nav.breadcrumb}

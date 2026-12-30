@@ -114,3 +114,31 @@ export function breadcrumbJsonLd(locale: Locale, trail: Crumb[]) {
     })),
   }
 }
+
+export type SchoolForSearch = {
+  nameZh: string | null
+  nameEn: string | null
+  country: string
+  city: string | null
+  region: string | null
+  /** The school's own website, already checked to be http(s). */
+  webUrl: string | null
+}
+
+/** schema.org CollegeOrUniversity for a school page. Only what the data holds: nothing is guessed. */
+export function schoolJsonLd(s: SchoolForSearch, locale: Locale) {
+  const names = (locale === 'zh' ? [s.nameZh, s.nameEn] : [s.nameEn, s.nameZh]).filter((n): n is string => Boolean(n))
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'CollegeOrUniversity',
+    name: names[0] ?? '',
+    ...(names[1] && names[1] !== names[0] ? { alternateName: names[1] } : {}),
+    ...(s.webUrl ? { url: s.webUrl } : {}),
+    address: {
+      '@type': 'PostalAddress',
+      addressCountry: s.country,
+      ...(s.region ? { addressRegion: s.region } : {}),
+      ...(s.city ? { addressLocality: s.city } : {}),
+    },
+  }
+}

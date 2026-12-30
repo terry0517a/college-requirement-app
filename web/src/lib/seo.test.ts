@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { breadcrumbJsonLd, pageMetadata, siteMetadata } from './seo'
+import { breadcrumbJsonLd, pageMetadata, schoolJsonLd, siteMetadata } from './seo'
 import { SITE_URL } from './site-url'
 
 const base = { locale: 'zh', path: '/schools/1', title: '國立臺灣大學', description: '台大的錄取標準' } as const
@@ -87,5 +87,29 @@ test('breadcrumb data lists every level in order, each with its full address in 
       { '@type': 'ListItem', position: 2, name: 'Stanford University', item: `${SITE_URL}/en/schools/10` },
       { '@type': 'ListItem', position: 3, name: 'Engineering', item: `${SITE_URL}/en/programs/1003` },
     ],
+  })
+})
+
+describe('school data for search engines', () => {
+  const stanford = { nameZh: null, nameEn: 'Stanford University', country: 'US', city: 'Stanford', region: 'CA', webUrl: 'https://www.stanford.edu/' } as const
+  const ntu = { nameZh: '國立臺灣大學', nameEn: 'National Taiwan University', country: 'TW', city: null, region: null, webUrl: null } as const
+
+  test('names the school in the page language, its other name, where it is and its own website', () => {
+    expect(schoolJsonLd(stanford, 'en')).toEqual({
+      '@context': 'https://schema.org',
+      '@type': 'CollegeOrUniversity',
+      name: 'Stanford University',
+      url: 'https://www.stanford.edu/',
+      address: { '@type': 'PostalAddress', addressCountry: 'US', addressRegion: 'CA', addressLocality: 'Stanford' },
+    })
+    expect(schoolJsonLd(ntu, 'en')).toMatchObject({ name: 'National Taiwan University', alternateName: '國立臺灣大學' })
+    expect(schoolJsonLd(ntu, 'zh')).toMatchObject({ name: '國立臺灣大學', alternateName: 'National Taiwan University' })
+  })
+
+  test('leaves out what the data does not hold instead of guessing it', () => {
+    const data = schoolJsonLd(ntu, 'zh')
+    expect(data).not.toHaveProperty('url')
+    expect(data.address).toEqual({ '@type': 'PostalAddress', addressCountry: 'TW' })
+    expect(schoolJsonLd(stanford, 'zh')).not.toHaveProperty('alternateName')
   })
 })

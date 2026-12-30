@@ -150,7 +150,7 @@ test.describe('without JavaScript', () => {
       const note = main.locator('noscript p')
       await expect(note).toHaveCount(1)
       await expect(note).toBeVisible()
-      await expect(note).toContainText('我的檔案、結果')
+      await expect(note).toContainText('個人檔案、結果')
       await expect(note).toContainText('需要開啟 JavaScript')
       await expect(main.getByText('載入中')).not.toBeVisible()
       await expect(main.getByRole('button')).toHaveCount(0)

@@ -97,3 +97,48 @@ describe('a standard set on several subjects taken together', () => {
     expect(fit.reasons.map((r) => r.key)).toContain('unknownSubject')
   })
 })
+
+describe('a first-stage screen on an APCS level or a skills test', () => {
+  beforeAll(async () => {
+    // Last year's results name English only; this year's rules also screen on APCS.
+    await sql`insert into admission_stat (program_id, year, pathway, subjects, sieve, source_id, source_url, fetched_at) values
+      (201, 2026, 'tw_apply', '[]', '[{"order":1,"label":"英文8","subjects":["英文"],"min_score":"8"}]',
+       3, 'https://www.cac.edu.tw/apply115/pict/099.png', '2026-12-01 03:00:00+00')`
+    await sql`insert into admission_requirement (program_id, year, pathway, system_code, requirement, source_id, source_url, fetched_at) values
+      (201, 2027, 'tw_apply', 'tw_gsat',
+       '{"thresholds":{"英文":"均標"},"multipliers":{"英文":"3"},"extra":{"APCS 程式設計觀念":"3級，倍率 3","APCS 程式設計實作":"倍率 2","術科主修檢定":"均標","術科主修倍率":"--","APCS識讀":"","APCS實作":"?","主修樂器":"鋼琴","":"x"}}',
+       3, 'https://www.cac.edu.tw/apply116/system/x/html/116_099022.htm', '2026-12-01 03:00:00+00')`
+  })
+  afterAll(async () => {
+    await sql`delete from admission_requirement where program_id = 201 and year = 2027`
+    await sql`delete from admission_stat where program_id = 201 and year = 2026 and pathway = 'tw_apply'`
+  })
+
+  test('is passed on with the standards, also when it sets a multiplier and no level', async () => {
+    const p = (await getFitData('TW')).programs.find((x) => x.id === 201)!
+    // Not passed on: an empty cell, a dash, and columns that are not a screen (the instrument, unnamed ones).
+    // "?" is ink the reader could not make out: something is required there, so it is passed on.
+    expect(p.tw!.thresholds!.values).toEqual({
+      英文: '均標',
+      'APCS 程式設計觀念': '3級，倍率 3',
+      'APCS 程式設計實作': '倍率 2',
+      術科主修檢定: '均標',
+      APCS實作: '?',
+    })
+  })
+
+  test('the fit names it instead of grading the programme on its other subjects', async () => {
+    const d = await getFitData('TW')
+    const p = d.programs.find((x) => x.id === 201)!
+    const profile: Profile = {
+      ...emptyProfile(),
+      grades: { system: 'tw_gsat', gsat: { 國文: 15, 英文: 15, 數學A: 15, 數學B: 15, 社會: 15, 自然: 15 }, listening: 'A' },
+    }
+    const fit = computeFit(profile, p, d.institutions.find((i) => i.id === p.instId)!)
+    expect(fit.tier).toBe('insufficient')
+    // The first thing that cannot be checked is named, as for any other standard.
+    const named = fit.reasons.filter((r) => r.key === 'unknownSubject').map((r) => String(r.params.subject))
+    expect(named).toHaveLength(1)
+    expect(named[0]).toMatch(/^(APCS 程式設計(觀念|實作)|APCS實作|術科主修檢定)$/)
+  })
+})
