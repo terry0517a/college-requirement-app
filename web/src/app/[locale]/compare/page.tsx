@@ -6,7 +6,7 @@ import { hasLocale, type Locale } from '@/i18n/config'
 import { getDictionary, type Dictionary } from '@/i18n/dictionaries'
 import { parseCompareIds } from '@/lib/compare-params'
 import { getCompareItemsCached } from '@/lib/data'
-import { formatDate, formatMoney, formatPercent, formatRange, listSep } from '@/lib/format'
+import { formatDate, formatEntryYear, formatMoney, formatPercent, formatRange, listSep } from '@/lib/format'
 import { displayName } from '@/lib/names'
 import { strengthFieldLabel } from '@/lib/strength-labels'
 import { groupSources, stepSubjects, type SourceGroup } from '@/lib/compare-view'
@@ -127,7 +127,11 @@ function CompareTable({ items, locale, dict }: { items: CompareItem[]; locale: L
           if (r.sieve.length === 0) return <Dash />
           return (
             <>
-              <p className="text-xs text-subtle">{dict.program.applyYear.replace('{year}', String(r.year))}</p>
+              <p className="text-xs text-subtle">
+                {formatEntryYear(r.year, locale)}
+                {dict.fit.summarySep}
+                {dict.program.blockSieve}
+              </p>
               <ul className="space-y-1">
                 {r.sieve.map((s) => (
                   <li key={s.order}>

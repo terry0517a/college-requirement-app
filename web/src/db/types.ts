@@ -19,6 +19,8 @@ export type TwApplyRequirement = {
   quota: number | null
   thresholds: Record<string, string | null>
   multipliers: Record<string, number | null>
+  /** Screening lines on a sum of subjects; missing on rows written before the pipeline stored them. */
+  combos?: { label: string; multiplier?: string | null; threshold?: string | null }[]
   extra: Record<string, string>
   /** Set when the screening image was partly unreadable and only matched rows were kept. */
   sieve_partial?: boolean

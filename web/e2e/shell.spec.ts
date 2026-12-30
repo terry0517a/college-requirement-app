@@ -29,6 +29,8 @@ for (const locale of ['zh', 'en'] as const) {
         expect(lang.height).toBeGreaterThanOrEqual(44)
         // Name and language switch share the first row.
         expect(lang.y).toBeLessThan(44)
+        const region = page.locator('header select')
+        if (await region.isVisible()) expect((await region.boundingBox())!.height, 'region menu').toBeGreaterThanOrEqual(44)
       }).toPass({ timeout: 10_000 })
       expect(await overflow(page)).toBeLessThanOrEqual(0)
     })
@@ -202,7 +204,8 @@ test('about: coverage from the data, what is missing, machine-read figures, repo
   await expect(main.locator('a[href="/zh/report"]')).toBeVisible()
   await expect(main).toContainText('最近抓取：2026-10-30')
   await page.goto('/en/about')
-  await expect(main).toContainText('CAC (大學甄選入學委員會, individual application)')
+  await expect(main).toContainText('College Admissions Committee (CAC, 大學甄選入學委員會)')
+  await expect(main).toContainText('University Admission Committee (UAC, 大學考試入學分發委員會)')
   await expect(main).toContainText('CEEC briefing on GSAT statistics')
   await expect(main).toContainText('not affiliated with CAC, UAC or the U.S. Department of Education')
 })

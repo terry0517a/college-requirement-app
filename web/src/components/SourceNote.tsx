@@ -1,5 +1,6 @@
 import type { Locale } from '@/i18n/config'
 import { formatDate } from '@/lib/format'
+import { sourceName } from '@/lib/source-names'
 import { safeHttpUrl } from '@/lib/url'
 
 type Props = {
@@ -20,10 +21,10 @@ export default function SourceNote({ name, url, fetchedAt, locale, labels }: Pro
       {sep}
       {safeHttpUrl(url) ? (
         <a href={safeHttpUrl(url)!} target="_blank" rel="noopener noreferrer" className="underline">
-          {name}
+          {sourceName(name, locale)}
         </a>
       ) : (
-        name
+        sourceName(name, locale)
       )}
       {' · '}
       {labels.fetched}

@@ -8,8 +8,7 @@ test('add two programs, see the tray, compare in two columns', async ({ page }) 
   await expect(page.getByText('已選 2 個校系')).toBeVisible()
   await page.getByRole('link', { name: '開始比較' }).click()
   await expect(page).toHaveURL(/\/zh\/compare\?ids=101,1002$/)
-  // the page left behind stays in the document, hidden, and has column headers of its own
-  await expect(page.locator('thead th[scope="col"]').locator('visible=true')).toHaveCount(3) // blank corner + 2
+  await expect(columns(page)).toHaveCount(3) // blank corner + 2
 })
 
 test('/compare without ids picks up the stored list', async ({ page }) => {
@@ -18,7 +17,7 @@ test('/compare without ids picks up the stored list', async ({ page }) => {
   await page.goto('/zh/programs/1002')
   await page.getByRole('button', { name: '加入比較' }).click()
   await page.goto('/zh/compare')
-  await expect(page.locator('thead th[scope="col"]')).toHaveCount(3)
+  await expect(columns(page)).toHaveCount(3)
   await expect(page).toHaveURL(/\/zh\/compare\?ids=101,1002$/)
 })
 
@@ -29,10 +28,11 @@ test('one id asks for a second', async ({ page }) => {
 
 test('duplicate and invalid ids collapse to two columns', async ({ page }) => {
   await page.goto('/zh/compare?ids=101,101,abc,1002')
-  await expect(page.locator('thead th[scope="col"]')).toHaveCount(3)
+  await expect(columns(page)).toHaveCount(3)
 })
 
-const columns = (page: Page) => page.locator('thead th[scope="col"]')
+// Only what is on screen: the page left behind stays in the document, hidden, with headers of its own.
+const columns = (page: Page) => page.locator('thead th[scope="col"]').locator('visible=true')
 const row = (page: Page, name: string) =>
   page.getByRole('row').filter({ has: page.getByRole('rowheader', { name, exact: true }) })
 const storeList = (page: Page, ids: number[]) =>
@@ -106,6 +106,13 @@ test('each score and each source is shown once', async ({ page }) => {
   await expect(cell.getByText('抓取日期')).toHaveCount(await cell.locator('li').count())
   await page.goto('/en/compare?ids=101,102')
   await expect(row(page, 'Admission requirements').locator('li').first()).toHaveText('Step 1: English + Science, min. 26')
+})
+
+test('the screening year is an academic year with its year of entry', async ({ page }) => {
+  await page.goto('/zh/compare?ids=101,102')
+  await expect(row(page, '錄取要求').locator('td').first()).toContainText('115 學年度（2026 年入學）・篩選結果')
+  await page.goto('/en/compare?ids=101,102')
+  await expect(row(page, 'Admission requirements').locator('td').first()).toContainText('2026 entry (ROC year 115) · Screening results')
 })
 
 test('a whole-school US entry names the school once and says why scores are missing', async ({ page }) => {

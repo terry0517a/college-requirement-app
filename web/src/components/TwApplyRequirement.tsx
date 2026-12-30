@@ -1,8 +1,10 @@
 import type { TwApplyRequirement as Requirement } from '@/db/types'
 import type { Locale } from '@/i18n/config'
 import type { Dictionary } from '@/i18n/dictionaries'
-import { listSep as sep } from '@/lib/format'
+import { formatRocDates, formatTwd, listSep as sep } from '@/lib/format'
+import { multiplierEntries, thresholdEntries, twTerms } from '@/lib/tw-terms'
 import { safeHttpUrl } from '@/lib/url'
+import GlossaryLink from './GlossaryLink'
 
 /** One year's CAC requirement: quota, standards, multipliers, extras and the stage 2 schedule. */
 export default function TwApplyRequirement({
@@ -15,15 +17,19 @@ export default function TwApplyRequirement({
   dict: Dictionary
 }) {
   const t = dict.program
-  const thresholds = Object.entries(r.thresholds ?? {}).filter(([, v]) => v !== null && v !== '')
-  const multipliers = Object.entries(r.multipliers ?? {}).filter(([, v]) => v !== null)
+  const thresholds = thresholdEntries(r)
+  const multipliers = multiplierEntries(r)
+  const terms = twTerms(locale)
   const extra = Object.entries(r.extra ?? {}).filter(([, v]) => v !== null && v !== '')
   const s2 = r.stage2
   const website = safeHttpUrl(s2?.website)
   const sieveImage = safeHttpUrl(r.sources?.sieve_image)
   const rulesPage = safeHttpUrl(r.sources?.rules_page)
   const weights = Object.entries(s2?.gsat_weights ?? {}).filter(([, v]) => v !== null)
-  const row = (label: string, value: React.ReactNode) => (
+  const hasQuotes = Boolean(
+    r.group || r.gender || extra.length || s2?.review_items || s2?.tiebreak_order?.length || s2?.items?.length,
+  )
+  const row = (label: React.ReactNode, value: React.ReactNode) => (
     <>
       <dt className="text-subtle">{label}</dt>
       <dd className="break-words [overflow-wrap:anywhere]">{value}</dd>
@@ -32,26 +38,41 @@ export default function TwApplyRequirement({
   return (
     <div className="space-y-4">
       {r.sieve_partial && <p className="rounded-lg bg-tint px-3 py-2 text-sm text-subtle">{t.sievePartial}</p>}
-      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-2 text-sm">
+      <dl className="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm sm:grid-cols-[auto_minmax(0,1fr)] sm:gap-x-6">
         {r.cac_code != null && row(t.cacCode, r.cac_code)}
         {r.group && row(t.group, r.group)}
         {r.gender && row(t.gender, r.gender)}
         {r.quota != null && row(t.quota, r.quota)}
-        {thresholds.length > 0 && row(t.thresholds, thresholds.map(([k, v]) => `${k} ${v}`).join(sep(locale)))}
-        {multipliers.length > 0 && row(t.multipliers, multipliers.map(([k, v]) => `${k} ×${v}`).join(sep(locale)))}
+        {thresholds.length > 0 &&
+          row(
+            <GlossaryLink term="check">{t.thresholds}</GlossaryLink>,
+            thresholds.map(([k, v], idx) => (
+              <span key={k} className="inline-block whitespace-pre-wrap">
+                {terms.combo(k)}
+                {locale === 'zh' ? ' ' : ': '}
+                {idx === 0 && v.endsWith('標') ? <GlossaryLink term="standards">{terms.value(v)}</GlossaryLink> : terms.value(v)}
+                {idx < thresholds.length - 1 && sep(locale)}
+              </span>
+            )),
+          )}
+        {multipliers.length > 0 && row(<GlossaryLink term="multiplier">{t.multipliers}</GlossaryLink>, multipliers.map(([k, v], idx) => (
+          <span key={k} className="inline-block whitespace-pre-wrap">
+            {`${terms.combo(k)} ×${v}${idx < multipliers.length - 1 ? sep(locale) : ''}`}
+          </span>
+        )))}
         {extra.length > 0 && row(t.extra, extra.map(([k, v]) => `${k} ${v}`).join(sep(locale)))}
       </dl>
       {s2 ? (
         <div className="space-y-2">
           <h4 className="pt-2 font-semibold">{t.stage2}</h4>
-          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-2 text-sm">
-            {weights.length > 0 && row(t.gsatWeights, weights.map(([k, v]) => `${k} ×${v}`).join(sep(locale)))}
+          <dl className="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm sm:grid-cols-[auto_minmax(0,1fr)] sm:gap-x-6">
+            {weights.length > 0 && row(t.gsatWeights, weights.map(([k, v]) => `${terms.subject(k)} ×${Number(v)}`).join(sep(locale)))}
             {s2.stage1_pct != null && row(t.stage1Pct, `${s2.stage1_pct}%`)}
             {s2.tiebreak_order && s2.tiebreak_order.length > 0 && row(t.tiebreakOrder, s2.tiebreak_order.join(' > '))}
             {s2.review_items && row(t.reviewItems, s2.review_items)}
-            {s2.exam_date && row(t.examDate, s2.exam_date)}
+            {s2.exam_date && row(t.examDate, formatRocDates(s2.exam_date, locale))}
             {s2.expected_candidates != null && row(t.expectedCandidates, s2.expected_candidates)}
-            {s2.fee != null && row(t.fee, s2.fee.toLocaleString(locale === 'zh' ? 'zh-TW' : 'en-US'))}
+            {s2.fee != null && row(t.fee, formatTwd(s2.fee, locale))}
             {s2.website &&
               row(
                 t.website,
@@ -61,32 +82,31 @@ export default function TwApplyRequirement({
               )}
           </dl>
           {s2.items && s2.items.length > 0 && (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <caption className="pt-3 pb-2 text-left text-xs text-subtle">{t.items}</caption>
-                <thead>
-                  <tr className="border-b border-line">
-                    <th className="px-3 py-2.5 text-left font-medium whitespace-nowrap">{t.itemName}</th>
-                    <th className="px-3 py-2.5 text-left font-medium whitespace-nowrap">{t.itemThreshold}</th>
-                    <th className="px-3 py-2.5 text-left font-medium whitespace-nowrap">{t.itemPct}</th>
+            <table className="w-full text-sm">
+              <caption className="pt-3 pb-2 text-left text-xs text-subtle">{t.items}</caption>
+              <thead>
+                <tr className="border-b border-line">
+                  <th scope="col" className="py-2.5 pr-3 text-left font-medium sm:px-3">{t.itemName}</th>
+                  <th scope="col" className="px-2 py-2.5 text-left font-medium whitespace-nowrap sm:px-3">{t.itemThreshold}</th>
+                  <th scope="col" className="py-2.5 pl-2 text-left font-medium whitespace-nowrap sm:px-3">{t.itemPct}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {s2.items.map((it, idx) => (
+                  <tr key={`${it.name}-${idx}`} className="border-b border-line">
+                    <th scope="row" className="py-2.5 pr-3 text-left font-normal [overflow-wrap:anywhere] sm:px-3">{it.name}</th>
+                    <td className="px-2 py-2.5 align-top sm:px-3">{it.threshold ? terms.value(it.threshold) : '—'}</td>
+                    <td className="py-2.5 pl-2 align-top whitespace-nowrap sm:px-3">{it.pct != null ? `${it.pct}%` : '—'}</td>
                   </tr>
-                </thead>
-                <tbody>
-                  {s2.items.map((it, idx) => (
-                    <tr key={`${it.name}-${idx}`} className="border-b border-line">
-                      <td className="px-3 py-2.5">{it.name}</td>
-                      <td className="px-3 py-2.5 whitespace-nowrap">{it.threshold ?? '—'}</td>
-                      <td className="px-3 py-2.5 whitespace-nowrap">{it.pct != null ? `${it.pct}%` : '—'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                ))}
+              </tbody>
+            </table>
           )}
         </div>
       ) : (
         <p className="text-xs text-subtle">{t.stage1Only}</p>
       )}
+      {locale === 'en' && hasQuotes && <p className="text-xs text-subtle">{t.quoted}</p>}
       {(sieveImage || rulesPage) && (
         <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
           {sieveImage && (

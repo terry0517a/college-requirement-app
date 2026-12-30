@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { afterAll, beforeAll } from 'vitest'
+import { sql } from '@/db/client'
 import { getProgram, listProgramIdsForPrerender } from './program'
 
 test('TW program: three latest years only, newest first', async () => {
@@ -40,4 +42,40 @@ test('prerender ids', async () => {
   expect(ids.length).toBeGreaterThanOrEqual(1)
   expect(ids.length).toBeLessThanOrEqual(2)
   expect(ids).toContain(101)
+})
+
+describe('siblings and discontinued names', () => {
+  // 醫學系 (102) has placement scores only; 8101 has application data only.
+  beforeAll(async () => {
+    await sql`delete from program where id between 8101 and 8103`
+    await sql`insert into program (id, institution_id, name_zh, field_code, source_id, source_url, fetched_at) values
+      (8101, 1, '醫學系(公費)', 'health', 3, 'https://www.cac.edu.tw/', now()),
+      (8102, 1, '舊名學系', 'cs', 3, 'https://www.cac.edu.tw/', now()),
+      (8103, 2, '醫學系', 'health', 3, 'https://www.cac.edu.tw/', now())`
+    await sql`insert into admission_requirement (program_id, year, pathway, system_code, requirement, source_id, source_url, fetched_at) values
+      (8101, 2026, 'tw_apply', 'tw_gsat', '{"cac_code":"1"}', 3, 'https://www.cac.edu.tw/a', now()),
+      (8102, 2024, 'tw_apply', 'tw_gsat', '{"cac_code":"2"}', 3, 'https://www.cac.edu.tw/a', now()),
+      (8102, 2025, 'tw_apply', 'tw_gsat', '{"cac_code":"2"}', 3, 'https://www.cac.edu.tw/a', now())`
+  })
+  afterAll(async () => {
+    await sql`delete from admission_requirement where program_id between 8101 and 8103`
+    await sql`delete from program where id between 8101 and 8103`
+  })
+
+  test('siblings come from the same school, with the blocks each one has', async () => {
+    expect((await getProgram(102))!.siblings).toEqual([
+      { id: 8101, nameZh: '醫學系(公費)', apply: true, sieve: false, distribution: false },
+    ])
+    expect((await getProgram(8101))!.siblings).toEqual([
+      { id: 102, nameZh: '醫學系', apply: false, sieve: false, distribution: true },
+    ])
+    expect((await getProgram(101))!.siblings).toEqual([])
+    expect((await getProgram(1002))!.siblings).toEqual([])
+  })
+
+  test('outdatedYears names the years of a programme missing from the newest data', async () => {
+    expect((await getProgram(8102))!.outdatedYears).toEqual([2024, 2025])
+    expect((await getProgram(101))!.outdatedYears).toBeNull()
+    expect((await getProgram(201))!.outdatedYears).toBeNull()
+  })
 })

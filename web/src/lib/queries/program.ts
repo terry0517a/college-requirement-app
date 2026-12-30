@@ -1,6 +1,7 @@
 import 'server-only'
 import { sql } from '@/db/client'
 import type { SieveStep, TwApplyRequirement, UacSubject } from '@/db/types'
+import { familyOf, outdatedYears, type ProgramYears, type Sibling } from '@/lib/program-family'
 import { getUsAdmission, type UsAdmission } from './school'
 
 type Src = { name: string; url: string }
@@ -35,6 +36,10 @@ export type ProgramDetail = {
   }[]
   /** US programs always show the school-level ('all') data. */
   us: (UsAdmission & { isSchoolLevel: true }) | null
+  /** Taiwan: other programmes of the school with the same base name (醫學系 / 醫學系(自費)). */
+  siblings: Sibling[]
+  /** Taiwan: the years this name appears in when it is missing from the newest data, else null. */
+  outdatedYears: number[] | null
 }
 
 const iso = (d: Date | string) => new Date(d).toISOString()
@@ -56,6 +61,22 @@ export function toNum(v: number | string | null | undefined): number | null {
   if (v === null || v === undefined || v === '') return null
   const n = Number(v)
   return Number.isNaN(n) ? null : n
+}
+
+/** Every named programme of a school with the years each block has data for. */
+async function listProgramYears(institutionId: number): Promise<ProgramYears[]> {
+  return sql<ProgramYears[]>`
+    select p.id, p.name_zh as "nameZh",
+           coalesce((select array_agg(distinct r.year) from admission_requirement r
+                     where r.program_id = p.id and r.pathway = 'tw_apply'), '{}') as apply,
+           coalesce((select array_agg(distinct a.year) from admission_stat a
+                     where a.program_id = p.id and a.pathway = 'tw_apply'
+                       and a.sieve is not null and jsonb_array_length(a.sieve) > 0), '{}') as sieve,
+           coalesce((select array_agg(distinct a.year) from admission_stat a
+                     where a.program_id = p.id and a.pathway = 'tw_distribution'), '{}') as distribution
+    from program p
+    where p.institution_id = ${institutionId}
+    order by p.name_zh, p.id`
 }
 
 type Row = { fetched_at: Date | string; source_name: string; source_url: string }
@@ -107,7 +128,7 @@ export async function getProgram(id: number): Promise<ProgramDetail | null> {
     const [all] = await sql<{ id: number }[]>`
       select id from program where institution_id = ${p.inst_id} and code = 'all' limit 1`
     const us = all ? { ...(await getUsAdmission(all.id)), isSchoolLevel: true as const } : null
-    return { ...base, twApply: [], twSieve: [], twDistribution: [], us }
+    return { ...base, twApply: [], twSieve: [], twDistribution: [], us, siblings: [], outdatedYears: null }
   }
 
   const applyRows = await sql<(Row & { year: number; requirement: TwApplyRequirement })[]>`
@@ -135,6 +156,8 @@ export async function getProgram(id: number): Promise<ProgramDetail | null> {
       order by a.year, a.fetched_at desc, a.id desc) x
     order by year desc limit 3`
 
+  const schoolYears = await listProgramYears(p.inst_id)
+
   const src = (r: Row): Src => ({ name: r.source_name, url: r.source_url })
   return {
     ...base,
@@ -156,5 +179,7 @@ export async function getProgram(id: number): Promise<ProgramDetail | null> {
       fetchedAt: iso(r.fetched_at),
     })),
     us: null,
+    siblings: familyOf(id, schoolYears),
+    outdatedYears: outdatedYears(id, schoolYears),
   }
 }
