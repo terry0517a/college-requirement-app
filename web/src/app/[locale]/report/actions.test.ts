@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { sql as ownerSql } from '@/db/client'
 import { getWriteSql } from '@/db/write-client'
 
 vi.mock('next/headers', () => ({
@@ -48,12 +49,13 @@ test('without the app secret the form reports unavailable; a database error logs
   expect(await submitReportAction(idle, form())).toEqual({ status: 'unavailable' })
   process.env.APP_SECRET = env.APP_SECRET
   const log = vi.spyOn(console, 'error').mockImplementation(() => {})
-  await sql`alter table error_report rename to error_report_x`
+  // Only the owner may rename a table; the write role may not.
+  await ownerSql`alter table error_report rename to error_report_x`
   try {
     expect(await submitReportAction(idle, form({ message: 'secret text' }))).toEqual({ status: 'unavailable' })
     expect(log.mock.calls).toEqual([['report: submit failed', 'PostgresError']])
   } finally {
-    await sql`alter table error_report_x rename to error_report`
+    await ownerSql`alter table error_report_x rename to error_report`
     log.mockRestore()
   }
 })

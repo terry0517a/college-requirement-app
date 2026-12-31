@@ -1,9 +1,9 @@
 // @vitest-environment node
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { getWriteSql } from '@/db/write-client'
+// The owner's connection: a migration alters tables, which web_writer may not.
+import { sql } from '@/db/client'
 
-const sql = getWriteSql()!
 const file = join(process.cwd(), '../supabase/migrations/0017_case_review_and_reports.sql')
 
 // Everything here happens inside a transaction that is rolled back.

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { sql as readSql } from '@/db/client'
 import { getWriteSql } from '@/db/write-client'
 import { hmacHex } from '@/lib/server/secret'
 import { submitCase, submissionsAvailable } from './submit'
@@ -25,6 +26,8 @@ const good: CaseInput = {
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex')
 const rows = async (q: TemplateStringsArray, ...a: never[]) => [...(await sql(q, ...a))]
 const one = async (q: TemplateStringsArray, ...a: never[]) => ({ ...(await rows(q, ...a))[0] })
+// Asked as the public pages ask: the write role may not read case_public.
+const isPublic = async (id: number) => (await readSql`select 1 from case_public where id = ${id}`).length === 1
 
 async function clean() {
   await sql`delete from case_submission where id > 9100`
@@ -43,7 +46,7 @@ test('a case with only picked values and numbers is published at once', async ()
   assert(r.ok === true)
   expect(r.status).toBe('published')
   expect(await one`select status from case_submission where id = ${r.id as never}`).toEqual({ status: 'published' })
-  expect(await rows`select id from case_public where id = ${r.id as never}`).toHaveLength(1)
+  expect(await isPublic(r.id)).toBe(true)
 })
 
 test('a department name typed by hand waits for review', async () => {
@@ -60,7 +63,7 @@ test('a valid submission with text is stored pending (not public), counted, and 
   const r = await submitCase(sql, good, meta)
   assert(r.ok === true)
   expect(r.status).toBe('pending')
-  expect(await rows`select id from case_public where id = ${r.id as never}`).toHaveLength(0)
+  expect(await isPublic(r.id)).toBe(false)
   expect(r.token).toMatch(/^[0-9a-f]{64}$/)
   const row = await one`select status, manage_token_hash h from case_submission where id = ${r.id as never}`
   expect(row.status).toBe('pending')

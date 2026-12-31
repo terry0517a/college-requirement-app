@@ -95,7 +95,7 @@ test('the pending list is oldest first; the other lists stay newest first', asyn
 test('approving publishes a pending case only: a stale click cannot bring back one that was taken down', async () => {
   const id = await add('pending', '2026-11-20T00:00:00Z')
   expect(await approveCase(sql, id, NOW)).toBe(true)
-  expect(await sql`select 1 from case_public where id = ${id}`).toHaveLength(1)
+  expect(await readSql`select 1 from case_public where id = ${id}`).toHaveLength(1)
   expect(await approveCase(sql, 9003, NOW)).toBe(false)
   expect(await publicIds()).toEqual([9001, 9002])
 })

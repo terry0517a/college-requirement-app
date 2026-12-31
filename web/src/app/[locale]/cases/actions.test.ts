@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { createHash } from 'node:crypto'
+import { sql as readSql } from '@/db/client'
 import { getWriteSql } from '@/db/write-client'
 
 const updateTag = vi.fn()
@@ -87,7 +88,7 @@ test('a case with text comes back as pending, is not public, and leaves the cach
   const r = await submitCaseAction(idle, form())
   if (r.status !== 'done' || r.id === null) throw new Error(`unexpected ${JSON.stringify(r)}`)
   expect(r.caseStatus).toBe('pending')
-  expect(await sql`select 1 from case_public where id = ${r.id}`).toHaveLength(0)
+  expect(await readSql`select 1 from case_public where id = ${r.id}`).toHaveLength(0)
   expect(updateTag).not.toHaveBeenCalled()
 })
 
