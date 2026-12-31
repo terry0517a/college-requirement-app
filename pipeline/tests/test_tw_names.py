@@ -79,3 +79,13 @@ def test_group_letters_and_ordinals_are_never_a_misreading():
 def test_names_of_different_length_or_two_characters_apart_do_not_match():
     assert _resolve("土不工程系", VOUCHED) is None
     assert _resolve("土不工稈學系", VOUCHED) is None
+
+
+@pytest.mark.parametrize("name,vouched", [("音樂學系(長號)", "音樂學系(小號)"), ("音樂學系(直笛)", "音樂學系(長笛)"),
+                                          ("音樂學系(中提琴)", "音樂學系(大提琴)")])
+def test_two_real_instruments_are_never_a_misreading_of_one_another(name, vouched):
+    assert _resolve(name, [vouched]) is None
+
+
+def test_a_misread_instrument_still_maps_to_the_real_one():
+    assert _resolve("音樂學系(中提零)", ["音樂學系(中提琴)"]) == "音樂學系(中提琴)"

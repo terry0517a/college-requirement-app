@@ -198,3 +198,28 @@ def test_combined_subject_multipliers_are_stored_with_the_requirement():
     assert req["multipliers"]["英文"] == "3" and req["multipliers"]["學測科目組合"] is None
     plain = requirement_from_page(parse_rules_page(PAGE), "u")
     assert plain["combos"] == []          # sent even when empty, so a page that drops its combination clears it
+
+
+def test_a_music_department_is_written_as_one_programme_per_instrument(db, httpx_mock):
+    # the screening-image job stored 2026 under the same names; 2027 has to land on the same programmes
+    from collegedata.jobs.cac_common import upsert_program
+    from collegedata.jobs.uac import _institution_id, load_school_map
+    from collegedata.sources import ensure_source
+    sid = ensure_source(db, "cac")
+    inst = _institution_id(db, {}, "國立臺灣藝術大學", load_school_map(), sid, "u")
+    stored = {n: upsert_program(db, inst, n, sid, "u") for n in ("音樂學系(鋼琴)", "音樂學系(單簧管/豎笛)")}
+    sys116 = "https://www.cac.edu.tw/apply116/system/ColQry_116x/"
+    httpx_mock.add_response(url=query_url(116), text='<a href="./system/ColQry_116x/ShowSchGsd.php">x</a>')
+    httpx_mock.add_response(url=sys116 + "TotalGsdShow.htm", text="(056)國立臺灣藝術大學 -1系")
+    httpx_mock.add_response(url=sys116 + "ShowGsd.php", method="POST", text='<a href="./html/116_056052.htm?v=1.0">x</a>')
+    httpx_mock.add_response(url=sys116 + "html/116_056052.htm?v=1.0", text=(FIX / "116_056052.htm").read_text(encoding="utf-8"))
+    r = run_job(_job(today=datetime.date(2026, 12, 31), max_schools=1), db)
+    assert r.status == "success" and r.rows_written == 19
+    rows = {pid: (name, req) for pid, name, req in db.execute(
+        """select p.id, p.name_zh, q.requirement from admission_requirement q
+           join program p on p.id = q.program_id where q.year = 2027""").fetchall()}
+    assert len(rows) == 19 and "音樂學系" not in {n for n, _ in rows.values()}
+    name, req = rows[stored["音樂學系(鋼琴)"]]
+    assert name == "音樂學系(鋼琴)" and req["quota"] == 10 and req["extra"] == {"術科 主修": "倍率 15"}
+    assert req["cac_code"] == "056052" and req["stage2"]["expected_candidates"] is None
+    assert rows[stored["音樂學系(單簧管/豎笛)"]][1]["quota"] == 1

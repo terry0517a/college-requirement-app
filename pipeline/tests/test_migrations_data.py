@@ -108,3 +108,13 @@ def test_0019_repairs_the_words_the_reader_got_wrong_and_nothing_else(db):
     assert reqs["戊"] == {"multipliers": {}, "extra": {"主修樂器": "長笛"}}
     db.execute(_sql("0019"))   # applying it twice is harmless
     assert state() == (steps, reqs)
+
+
+def test_0020_queues_only_the_schools_whose_116_rules_had_unread_pages(db):
+    record_unit(db, "cac_rules", 116, "002", "u", "done", 73, 1, None)
+    record_unit(db, "cac_rules", 116, "003", "u", "done", 60, 0, None)
+    record_unit(db, "cac_rules", 115, "002", "u", "done", 73, 2, None)
+    record_unit(db, "cac_sieve", 116, "002", "u", "done", 60, 3, None)
+    db.execute(_sql("0020"))
+    left = db.execute("select job, roc_year, school_code from cac_fetch order by 1, 2, 3").fetchall()
+    assert left == [("cac_rules", 115, "002"), ("cac_rules", 116, "003"), ("cac_sieve", 116, "002")]

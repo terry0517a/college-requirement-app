@@ -260,3 +260,13 @@ def test_a_second_run_finds_nothing_and_the_runner_accepts_it(db):
 def test_registered_in_runner():
     from collegedata.runner import REGISTRY
     assert isinstance(REGISTRY["tw_tidy"](), TwTidyJob)
+
+
+def test_an_instrument_only_the_image_has_is_not_joined_with_a_similar_one(db):
+    # All instruments of a department share one CAC code, so the code cannot tell them apart.
+    inst = _school(db, "國立清華大學")
+    flute = _prog(db, inst, "音樂學系(長笛)"); _image(db, flute, 2026, "011572"); _rules(db, flute, 2027, "011572")
+    recorder = _prog(db, inst, "音樂學系(直笛)"); _image(db, recorder, 2026, "011572")
+    assert _tidy(db) == 0
+    assert _names(db, inst) == ["音樂學系(直笛)", "音樂學系(長笛)"]
+    assert _rows(db, recorder) == [("req", 2026, "tw_apply"), ("stat", 2026, "tw_apply")]

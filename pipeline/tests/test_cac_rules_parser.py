@@ -175,3 +175,53 @@ def test_a_combination_of_three_subjects():
 
 def test_a_page_without_a_combination_has_none():
     assert _official("115_001582.htm").combos == []
+
+
+def test_a_music_page_is_split_into_its_instruments():
+    # 國立臺灣藝術大學 音樂學系 (116): one page, 19 instruments, each with its own places and multiplier
+    from collegedata.parsers.cac_rules import by_major
+    p = _official("116_056052.htm")
+    assert (p.school, p.name, p.quota, p.major) == ("國立臺灣藝術大學", "音樂學系", 47, None)
+    assert p.extra == {}                              # ◎ only points to the table of instruments
+    assert [(i.name, i.pct) for i in p.items] == [("審查資料", 10), ("術科考試", 85)]
+    assert p.tiebreak_order and all("鋼琴" not in t for t in p.tiebreak_order)
+    pages = by_major(p)
+    assert len(pages) == 19 and sum(x.quota for x in pages) == 47
+    piano, clarinet = pages[0], next(x for x in pages if x.major.startswith("單簧管"))
+    assert (piano.major, piano.quota, piano.extra) == ("鋼琴", 10, {"術科 主修": "倍率 15"})
+    assert (clarinet.major, clarinet.quota) == ("單簧管(豎笛)", 1)
+    assert piano.gsat_weights == p.gsat_weights and piano.items == p.items and piano.cac_code == "056052"
+    assert piano.expected_candidates is None          # the page gives one number for all instruments
+
+
+SKILLS = ["主修<br>樂理", "均標<br>--", "◎<br>--", "*14.00<br>*1.00", "75%"]
+STAGES = ["國文", "後標", "--", "*1.00", "15%", "審查資料", "--", "10%"]
+
+
+def _music(majors, header="主修樂器"):
+    return parse_rules_page(_page(g3=[*STAGES, *SKILLS, *majors], extra_rows=f"<tr><td>{header}</td></tr>"))
+
+
+def test_an_instrument_keeps_the_level_of_the_skills_test():
+    from collegedata.parsers.cac_rules import by_major
+    # 臺師大 (116): 主修 asks for 均標, and piano multiplies by 2.5
+    pages = by_major(_music(["鋼琴<br>聲樂", "3<br>2", "2.5<br>--"]))
+    assert [(x.major, x.quota, x.extra) for x in pages] == [
+        ("鋼琴", 3, {"術科 主修": "均標，倍率 2.5"}), ("聲樂", 2, {"術科 主修": "均標"})]
+
+
+def test_a_page_without_instruments_is_one_programme():
+    from collegedata.parsers.cac_rules import by_major
+    p = _official("115_001582.htm")
+    assert by_major(p) == [p]
+
+
+@pytest.mark.parametrize("majors", [["鋼琴<br>聲樂", "3", "15<br>15"], ["鋼琴", "若干", "15"], ["--", "3", "15"]])
+def test_an_instrument_table_that_does_not_line_up_is_rejected(majors):
+    with pytest.raises(ValueError, match="instrument"):
+        _music(majors)
+
+
+def test_sixteen_cells_without_the_instrument_heading_are_rejected():
+    with pytest.raises(ValueError, match="g3 cell count"):
+        _music(["鋼琴", "3", "15"], header="別的表格")

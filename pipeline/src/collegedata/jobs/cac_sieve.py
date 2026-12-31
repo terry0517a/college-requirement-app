@@ -16,7 +16,7 @@ from collegedata.jobs.uac import UnknownSchoolError, _institution_id, load_schoo
 from collegedata.parsers.cac_rules import find_system_url, parse_listing_names
 from collegedata.parsers.cac_sieve import SieveRow, normalize_program_name, parse_sieve_image
 from collegedata.sources import ensure_source
-from collegedata.tw_names import Vocabulary, match_key, resolve_misread
+from collegedata.tw_names import MAJORS, Vocabulary, major_name, match_key, resolve_misread, with_major
 
 PATHWAY = "tw_apply"
 # Up to CLEAN_SKIP_RATIO of unreadable rows an image counts as clean and every parsed row is written
@@ -93,12 +93,6 @@ def _vouched(name: str, known: set[str], bases: set[str], suffixes: set[str]) ->
 # The column that splits one programme into several rows (a music department has one row per
 # instrument, all with the same code and name). Its value becomes part of the programme name.
 MAJOR_HEADER = "主修"
-# Majors a noisy image may attach to a known programme: a value outside this list is treated as misread.
-KNOWN_MAJORS = frozenset({
-    "鋼琴", "聲樂", "小提琴", "中提琴", "大提琴", "低音提琴", "豎琴", "古典吉他", "長笛", "直笛", "雙簧管",
-    "單簧管/豎笛", "低音管", "薩克斯管", "法國號", "小號", "長號", "上低音號", "低音號", "擊樂", "理論作曲",
-    "南胡", "箏", "琵琶", "笛",
-})
 # Whole-value misreadings of 琴 seen on the 113 to 115 images of eight schools (PP-OCRv5).
 MAJOR_REPAIRS = {"鋼季": "鋼琴", "小提季": "小提琴", "中提零": "中提琴", "大提季": "大提琴", "低音提季": "低音提琴",
                  "豎<": "豎琴", "筝": "箏"}
@@ -109,7 +103,7 @@ def row_major(r: SieveRow) -> str | None:
     for header, value in r.extra.items():
         if MAJOR_HEADER in header and value and value != "?":
             value = MAJOR_REPAIRS.get(value, value)
-            return value.replace("(", "/").replace(")", "").strip("/")
+            return major_name(value)
     return None
 
 
@@ -118,10 +112,6 @@ def plain_name(r: SieveRow, official: dict[str, str] | None = None) -> str:
     is spelled as the list spells it (the image differs in dashes and brackets at most)."""
     listed = (official or {}).get(match_key(r.name))
     return normalize_program_name(listed or r.name, r.gender)
-
-
-def with_major(name: str, major: str | None) -> str:
-    return f"{name}({major})" if major else name
 
 
 def program_name(r: SieveRow, official: dict[str, str] | None = None) -> str:
@@ -276,7 +266,7 @@ class CacSieveJob:
         for (r, n), plain, major in zip(named, plains, majors):
             listed = match_key(r.name) in official
             if partial and not ((listed or _vouched(plain, known, bases, suffixes))
-                                and (major is None or major in KNOWN_MAJORS)):
+                                and (major is None or major in MAJORS)):  # another value is a misread instrument
                 log.warning("CAC sieve %s/%s: noisy image, unknown name not written: %r", roc, code, n)
             elif seen[n] > 1:  # rows that share a name would overwrite one another
                 log.warning("CAC sieve %s/%s: repeated name not written: %r", roc, code, n)

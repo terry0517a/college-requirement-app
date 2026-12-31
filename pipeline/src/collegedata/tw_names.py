@@ -20,6 +20,23 @@ _DROPPED = re.compile(r"[\s・·‧.•∙･()\[\]{}「」『』、,;:/]")
 _MARKERS = frozenset("甲乙丙丁戊己庚辛壬癸一二三四五六七八九十男女")
 
 
+# The majors (instruments) a music department is split into: one programme each, all under one CAC code.
+MAJORS = frozenset({
+    "鋼琴", "聲樂", "小提琴", "中提琴", "大提琴", "低音提琴", "豎琴", "古典吉他", "長笛", "直笛", "雙簧管",
+    "單簧管/豎笛", "低音管", "薩克斯管", "法國號", "小號", "長號", "上低音號", "低音號", "擊樂", "理論作曲",
+    "南胡", "箏", "琵琶", "笛",
+})
+
+
+def major_name(value: str) -> str:
+    """An instrument as programme names carry it: without parentheses of its own."""
+    return value.replace("(", "/").replace(")", "").strip("/")
+
+
+def with_major(name: str, major: str | None) -> str:
+    return f"{name}({major})" if major else name
+
+
 def match_key(name: str) -> str:
     """Two names of one school with the same key are the same programme."""
     s = unicodedata.normalize("NFKC", name).translate(_VARIANTS)
@@ -28,6 +45,14 @@ def match_key(name: str) -> str:
 
 def _is_marker(ch: str) -> bool:
     return ch in _MARKERS or (ch.isascii() and ch.isalnum())
+
+
+_MAJOR_KEYS = sorted((match_key(m) for m in MAJORS), key=len, reverse=True)
+
+
+def _major(key: str) -> str | None:
+    """The instrument a key ends with; the longest one, so 上低音號 is not taken for 低音號."""
+    return next((m for m in _MAJOR_KEYS if key.endswith(m)), None)
 
 
 class Vocabulary:
@@ -48,8 +73,9 @@ def resolve_misread(key: str, anchors: Iterable[str], vocab: Vocabulary) -> str 
 
     All of these must hold: exactly one anchor has the same length and differs in exactly one
     character; that character sits in a pair of neighbours no vouched name of any school contains
-    (so the name as read is not made of ordinary words); and the two characters are not group
-    markers. 地理學系 next to 地質學系 is a real department and stays; 土不工程學系 is 土木工程學系.
+    (so the name as read is not made of ordinary words); the two characters are not group markers;
+    and the names do not end in two different instruments (長號 and 小號, 直笛 and 長笛).
+    地理學系 next to 地質學系 is a real department and stays; 土不工程學系 is 土木工程學系.
     """
     hits: list[tuple[str, int]] = []
     for anchor in anchors:
@@ -62,6 +88,9 @@ def resolve_misread(key: str, anchors: Iterable[str], vocab: Vocabulary) -> str 
         return None
     anchor, i = hits[0]
     if _is_marker(key[i]) and _is_marker(anchor[i]):
+        return None
+    ours, theirs = _major(key), _major(anchor)
+    if ours and theirs and ours != theirs:
         return None
     around = [key[j:j + 2] for j in (i - 1, i) if j >= 0 and j + 2 <= len(key)]
     if not any(not vocab.knows(pair) for pair in around):

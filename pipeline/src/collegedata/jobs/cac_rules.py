@@ -7,12 +7,13 @@ from collegedata.jobs.cac_common import (
 )
 from collegedata.jobs.uac import UnknownSchoolError, _institution_id, load_school_map
 from collegedata.parsers.cac_rules import (
-    RulesPage, find_system_url, parse_code_list, parse_rules_page, parse_total_gsd,
+    RulesPage, by_major, find_system_url, parse_code_list, parse_rules_page, parse_total_gsd,
 )
 from collegedata.parsers.cac_sieve import (
     MULTIPLIER_KEYS, THRESHOLD_KEYS, normalize_program_name, parse_level, parse_listening,
 )
 from collegedata.sources import ensure_source
+from collegedata.tw_names import major_name, with_major
 
 log = logging.getLogger(__name__)
 
@@ -136,9 +137,12 @@ class CacRulesJob:
             if p.school not in school_map:
                 raise UnknownSchoolError([p.school])
             inst_id = _institution_id(conn, cache, p.school, school_map, source_id, page_url)
-            pid = upsert_program(conn, inst_id, normalize_program_name(p.name, p.gender), source_id, page_url)
-            merge_requirement(conn, pid, year, requirement_from_page(p, page_url), source_id, page_url)
-            written += 1
+            name = normalize_program_name(p.name, p.gender)
+            for one in by_major(p):  # a music department is one programme per instrument, as on the images
+                named = with_major(name, major_name(one.major) if one.major else None)
+                pid = upsert_program(conn, inst_id, named, source_id, page_url)
+                merge_requirement(conn, pid, year, requirement_from_page(one, page_url), source_id, page_url)
+                written += 1
         if written == 0:
             raise UnitQualityError(f"no rules page parsed for school {code}", skipped)
         return written, skipped

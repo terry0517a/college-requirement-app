@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import html as htmllib
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal, InvalidOperation
 from html.parser import HTMLParser
 from urllib.parse import urljoin
@@ -28,6 +28,14 @@ class Combo:
 
 
 @dataclass
+class Major:
+    """A row of a music page's table of instruments (主修樂器)."""
+    name: str
+    quota: int
+    multiplier: Decimal | None
+
+
+@dataclass
 class RulesPage:
     cac_code: str
     school: str
@@ -48,6 +56,8 @@ class RulesPage:
     overflow_rule: str | None
     extra: dict[str, str] = field(default_factory=dict)
     combos: list[Combo] = field(default_factory=list)
+    majors: list[Major] = field(default_factory=list)
+    major: str | None = None   # set on the pages by_major returns
 
 
 def find_system_url(query_html: str, roc: int) -> str | None:
@@ -159,7 +169,34 @@ def _div_text(html: str, cls: str) -> str:
     return _text(m.group(1)) if m else ""
 
 
-_APCS_CELLS, _SKILLS_CELLS = 3, 5
+_APCS_CELLS, _SKILLS_CELLS, _MAJOR_CELLS = 3, 5, 3
+_SEE_MAJORS = "◎"   # in place of a multiplier: "see the table of instruments"
+_SKILLS_MAJOR = "術科 主修"
+
+
+def _majors(cells: list[str]) -> list[Major]:
+    names, quotas, mults = (_lines(inner, keep_blank=True) for inner in cells)
+    if not (len(names) == len(quotas) == len(mults)):
+        raise ValueError("misaligned instrument table")
+    if any(n in ("", "--") for n in names) or not all(q.isdigit() for q in quotas):
+        raise ValueError(f"unreadable instrument table: {names} {quotas}")
+    return [Major(n, int(q), _dec(m) if m not in ("", "--") else None) for n, q, m in zip(names, quotas, mults)]
+
+
+def by_major(page: RulesPage) -> list[RulesPage]:
+    """A music department's page, one copy per instrument with the places and the multiplier of that
+    instrument; any other page as it is."""
+    if not page.majors:
+        return [page]
+    pages = []
+    for m in page.majors:
+        parts = [page.extra[_SKILLS_MAJOR]] if _SKILLS_MAJOR in page.extra else []
+        if m.multiplier is not None:
+            parts.append(f"倍率 {m.multiplier}")
+        extra = {**page.extra, **({_SKILLS_MAJOR: "，".join(parts)} if parts else {})}
+        # the number invited to the second stage is one figure for all instruments together
+        pages.append(replace(page, major=m.name, quota=m.quota, extra=extra, expected_candidates=None))
+    return pages
 
 
 def _at(lines: list[str], k: int) -> str | None:
@@ -199,7 +236,12 @@ def parse_rules_page(html: str) -> RulesPage:
 
     g3 = [(i, inner) for i, (cls, inner) in enumerate(p.cells) if "g3" in cls]
     # 8 cells, plus 3 for an APCS group (subject, level, multiplier) or 5 for a skills test
-    # (item, level, multiplier, scoring, share of the total).
+    # (item, level, multiplier, scoring, share of the total). A music department has a second table
+    # under the skills test: instrument, places, multiplier.
+    majors: list[Major] = []
+    if len(g3) == 8 + _SKILLS_CELLS + _MAJOR_CELLS and any(_compact(inner) == "主修樂器" for _, inner in p.cells):
+        majors = _majors([inner for _, inner in g3[-_MAJOR_CELLS:]])
+        g3 = g3[:-_MAJOR_CELLS]
     if g3 and len(g3) not in (8, 8 + _APCS_CELLS, 8 + _SKILLS_CELLS):
         raise ValueError(f"unexpected g3 cell count: {len(g3)}")
 
@@ -246,6 +288,8 @@ def parse_rules_page(html: str) -> RulesPage:
             label = "APCS" if len(more) == _APCS_CELLS else "術科"
             for k, name in enumerate(more[0]):
                 level, mult = _at(more[1], k), _at(more[2], k)
+                if mult == _SEE_MAJORS:
+                    mult = None
                 parts = [level] if level else []
                 if mult:
                     parts.append(f"倍率 {mult}")
@@ -297,4 +341,5 @@ def parse_rules_page(html: str) -> RulesPage:
         overflow_rule=_multiline(labeled["同級分(分數)超額篩選方式"]) or None if "同級分(分數)超額篩選方式" in labeled else None,
         extra=extra,
         combos=combos,
+        majors=majors,
     )
