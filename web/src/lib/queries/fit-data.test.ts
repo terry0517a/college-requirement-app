@@ -94,7 +94,7 @@ describe('a standard set on several subjects taken together', () => {
     }
     const fit = computeFit(profile, p, inst)
     expect(fit.tier).toBe('insufficient')
-    expect(fit.reasons.map((r) => r.key)).toContain('unknownSubject')
+    expect(fit.reasons.map((r) => r.key)).toContain('otherScreen')
   })
 })
 
@@ -114,17 +114,10 @@ describe('a first-stage screen on an APCS level or a skills test', () => {
     await sql`delete from admission_stat where program_id = 201 and year = 2026 and pathway = 'tw_apply'`
   })
 
-  test('is passed on with the standards, also when it sets a multiplier and no level', async () => {
+  test('is passed on with the standards, once per kind', async () => {
     const p = (await getFitData('TW')).programs.find((x) => x.id === 201)!
-    // Not passed on: an empty cell, a dash, and columns that are not a screen (the instrument, unnamed ones).
-    // "?" is ink the reader could not make out: something is required there, so it is passed on.
-    expect(p.tw!.thresholds!.values).toEqual({
-      英文: '均標',
-      'APCS 程式設計觀念': '3級，倍率 3',
-      'APCS 程式設計實作': '倍率 2',
-      術科主修檢定: '均標',
-      APCS實作: '?',
-    })
+    expect(Object.keys(p.tw!.thresholds!.values).sort()).toEqual(['APCS', '英文', '術科'].sort())
+    expect(p.tw!.thresholds!.values.英文).toBe('均標')
   })
 
   test('the fit names it instead of grading the programme on its other subjects', async () => {
@@ -137,8 +130,8 @@ describe('a first-stage screen on an APCS level or a skills test', () => {
     const fit = computeFit(profile, p, d.institutions.find((i) => i.id === p.instId)!)
     expect(fit.tier).toBe('insufficient')
     // The first thing that cannot be checked is named, as for any other standard.
-    const named = fit.reasons.filter((r) => r.key === 'unknownSubject').map((r) => String(r.params.subject))
+    const named = fit.reasons.filter((r) => r.key === 'otherScreen').map((r) => String(r.params.subject))
     expect(named).toHaveLength(1)
-    expect(named[0]).toMatch(/^(APCS 程式設計(觀念|實作)|APCS實作|術科主修檢定)$/)
+    expect(['APCS', '術科']).toContain(named[0])
   })
 })

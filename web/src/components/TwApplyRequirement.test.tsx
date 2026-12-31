@@ -28,6 +28,32 @@ it('leaves out extra entries that have no value', () => {
   expect(document.body.textContent).not.toContain('篩選順序八')
 })
 
+describe('APCS tables, whose columns the reader ran together', () => {
+  // As stored for a real APCS group: four subjects in one heading, four values in one text.
+  const extra = { 國文英文數學APCS識讀: '----10', '?國文英文數學APCs識讀': '--前標2', 篩選倍率學會自然APCS實作題: '------', 主修樂器: '鋼琴' }
+  const text = () => document.body.textContent
+
+  it('says that APCS is used and where to look, instead of printing the jumble', () => {
+    render(<TwApplyRequirement requirement={{ ...base, extra } as unknown as Requirement} locale="zh" dict={zh as Dictionary} />)
+    expect(text()).toContain('主修樂器 鋼琴')
+    expect(text()).toContain('另採計 APCS，各科檢定標準和篩選倍率請看原圖')
+    expect(text()).not.toMatch(/國文英文|學會自然|--/)
+    cleanup()
+    render(<TwApplyRequirement requirement={{ ...base, extra } as unknown as Requirement} locale="en" dict={en as unknown as Dictionary} />)
+    expect(text()).toContain('APCS scores are used too; see the original image for the standards and multipliers')
+  })
+
+  it('keeps an APCS column that was read cleanly, and says nothing when the cells are empty', () => {
+    render(<TwApplyRequirement requirement={{ ...base, extra: { 'APCS 程式識讀': '2級，倍率 10' } } as unknown as Requirement} locale="zh" dict={zh as Dictionary} />)
+    expect(text()).toContain('APCS 程式識讀 2級，倍率 10')
+    expect(text()).not.toContain('另採計')
+    cleanup()
+    render(<TwApplyRequirement requirement={{ ...base, extra: { 國文英文數學APCS識讀: '------', 術科主修倍率: '--' } } as unknown as Requirement} locale="zh" dict={zh as Dictionary} />)
+    expect(text()).not.toContain('APCS')
+    expect(text()).not.toContain('術科')
+  })
+})
+
 describe('requirement values', () => {
   const requirement = {
     ...base,

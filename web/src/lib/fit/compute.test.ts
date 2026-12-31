@@ -122,11 +122,21 @@ describe('Taiwan programs', () => {
   test('insufficient: thresholds pass but no sieve', () => {
     expect(computeFit(tw({ 國文: 15, 英文: 15, 社會: 15 }), p103, ntu).reasons[0].key).toBe('noSieve')
   })
-  test('null min_score steps are skipped; unknown subject is insufficient', () => {
+  test('null min_score steps are skipped; a step on something other than the GSAT is insufficient', () => {
     const skipped = computeFit(tw({ 英文: 15, 自然: 15, 數學A: 15 }), withSieve([['數學A', null], ['英文+自然', 27]]), ntu)
     expect(skipped.tier).toBe('safety')
     const unknown = computeFit(tw({ 英文: 15, 自然: 15, 數學A: 15 }), withSieve([['物理', 10]]), ntu)
-    expect(unknown).toMatchObject({ tier: 'insufficient', reasons: [{ key: 'unknownSubject', params: { subject: '物理' } }] })
+    expect(unknown).toMatchObject({ tier: 'insufficient', reasons: [{ key: 'otherScreen', params: { subject: '物理' } }] })
+  })
+  test('a standard on something other than one GSAT subject is named as such; an unreadable standard is not', () => {
+    const marks = tw({ 國文: 15, 英文: 15, 自然: 15, 數學A: 15 })
+    const sieve = withSieve([['英文+自然', 20]]).tw!.sieve
+    for (const subject of ['APCS', '術科', '國文+英文']) {
+      const r = computeFit(marks, prog(107, { sieve, thresholds: thr(2026, { [subject]: '均標' }) }), ntu)
+      expect(r).toMatchObject({ tier: 'insufficient', reasons: [{ key: 'otherScreen', params: { subject } }] })
+    }
+    const r = computeFit(marks, prog(107, { sieve, thresholds: thr(2026, { 國文: '?' }) }), ntu)
+    expect(r).toMatchObject({ tier: 'insufficient', reasons: [{ key: 'unknownSubject', params: { subject: '國文' } }] })
   })
   test('step with unidentifiable (empty) subjects is insufficient and names the step', () => {
     const r = computeFit(tw({ 英文: 15, 自然: 15, 數學A: 15 }), withSieve([['英文+自然', 20], ['', 12]]), ntu)

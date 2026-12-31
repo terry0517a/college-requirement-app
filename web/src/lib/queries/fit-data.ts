@@ -2,28 +2,13 @@ import 'server-only'
 import { sql } from '@/db/client'
 import type { SieveStep, TwApplyRequirement } from '@/db/types'
 import type { FitData, FitInstitution, FitProgram, Prov } from '@/lib/fit/types'
-import { thresholdEntries } from '@/lib/tw-terms'
+import { otherScreens, thresholdEntries } from '@/lib/tw-terms'
 import { toNum } from './program'
 
 const iso = (d: Date | string) => new Date(d).toISOString()
 
 type ProvRow = { source_name: string; source_url: string; fetched_at: Date | string }
 const prov = (r: ProvRow): Prov => ({ name: r.source_name, url: r.source_url, fetchedAt: iso(r.fetched_at) })
-
-// As the pipeline's parsers write an empty table cell. "?" is not one of them: it stands for ink
-// that could not be read, so something is required there.
-const NO_VALUE = new Set(['', '--', '-', '—', '－', '－－'])
-
-/**
- * First-stage screens kept in `extra`: an APCS level or a skills test, with a level, a multiplier
- * or both. The rules page names them "APCS 程式設計觀念", the results table "術科主修檢定"; the same
- * place also holds columns that screen nobody (the instrument, unnamed ones), which are left out.
- */
-function otherScreens(r: Pick<TwApplyRequirement, 'extra'>): [string, string][] {
-  return Object.entries(r.extra ?? {}).filter(
-    ([k, v]) => /apcs|術科/i.test(k) && typeof v === 'string' && !NO_VALUE.has(v.trim()),
-  )
-}
 
 export async function getFitData(country: 'TW' | 'US'): Promise<FitData> {
   const insts = await sql<{ id: number; name_zh: string | null; name_en: string | null; region: string | null }[]>`
@@ -111,9 +96,10 @@ export async function getFitData(country: 'TW' | 'US'): Promise<FitData> {
       order by r.program_id, r.year desc, r.fetched_at desc, r.id desc`
     for (const r of reqs) {
       // A standard set on several subjects together comes along under its own label, and so does
-      // a screen on an APCS level or a skills test: the fit cannot check these, and must say so
-      // instead of grading as if they were not there.
-      const values: Record<string, string> = Object.fromEntries([...thresholdEntries(r.requirement), ...otherScreens(r.requirement)])
+      // a screen on an APCS level or a skills test (by name only): the fit cannot check these,
+      // and must say so instead of grading as if they were not there.
+      const values: Record<string, string> = Object.fromEntries(thresholdEntries(r.requirement))
+      for (const screen of otherScreens(r.requirement)) values[screen] = '—'
       if (Object.keys(values).length) thrMap.set(r.program_id, { year: r.year, values, source: prov(r) })
     }
   }

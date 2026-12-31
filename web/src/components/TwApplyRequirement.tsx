@@ -2,7 +2,7 @@ import type { TwApplyRequirement as Requirement } from '@/db/types'
 import type { Locale } from '@/i18n/config'
 import type { Dictionary } from '@/i18n/dictionaries'
 import { formatRocDates, formatTwd, listSep as sep } from '@/lib/format'
-import { multiplierEntries, thresholdEntries, twTerms } from '@/lib/tw-terms'
+import { extraEntries, isRunTogether, multiplierEntries, thresholdEntries, twTerms } from '@/lib/tw-terms'
 import { safeHttpUrl } from '@/lib/url'
 import GlossaryLink from './GlossaryLink'
 
@@ -20,7 +20,9 @@ export default function TwApplyRequirement({
   const thresholds = thresholdEntries(r)
   const multipliers = multiplierEntries(r)
   const terms = twTerms(locale)
-  const extra = Object.entries(r.extra ?? {}).filter(([, v]) => v !== null && v !== '')
+  const entries = extraEntries(r)
+  const extra = entries.filter(([k]) => !isRunTogether(k)).map(([k, v]) => `${k} ${v}`)
+  if (extra.length < entries.length) extra.push(t.extraApcs)
   const s2 = r.stage2
   const website = safeHttpUrl(s2?.website)
   const sieveImage = safeHttpUrl(r.sources?.sieve_image)
@@ -60,7 +62,7 @@ export default function TwApplyRequirement({
             {`${terms.combo(k)} ×${v}${idx < multipliers.length - 1 ? sep(locale) : ''}`}
           </span>
         )))}
-        {extra.length > 0 && row(t.extra, extra.map(([k, v]) => `${k} ${v}`).join(sep(locale)))}
+        {extra.length > 0 && row(t.extra, extra.join(sep(locale)))}
       </dl>
       {s2 ? (
         <div className="space-y-2">

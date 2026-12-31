@@ -39,7 +39,7 @@ function weakestStep(gsat: Partial<Record<GsatSubject, number>>, sieve: Sieve): 
   for (const s of steps) {
     let total = 0
     for (const subject of s.subjects) {
-      if (!isGsat(subject)) return { blocked: reason('unknownSubject', { subject }, sieve.source) }
+      if (!isGsat(subject)) return { blocked: reason('otherScreen', { subject }, sieve.source) }
       const level = gsat[subject]
       if (level === undefined) return { blocked: reason('missingSubject', { subject }, sieve.source) }
       total += level
@@ -80,7 +80,8 @@ function twFit(profile: Profile, program: FitProgram): FitResult {
       }
       const std = isGsat(subject) && LABELS.includes(label) ? standardValue(subject, label as StandardLabel, thresholds.year) : null
       if (!isGsat(subject) || !std) {
-        checks.set(subject, { kind: 'unknown', reason: reason('unknownSubject', { subject, ...at }, thresholds.source) })
+        const key = isGsat(subject) ? 'unknownSubject' : 'otherScreen'
+        checks.set(subject, { kind: 'unknown', reason: reason(key, { subject, ...at }, thresholds.source) })
         continue
       }
       usedStandardsYear = std.year

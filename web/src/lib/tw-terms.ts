@@ -139,6 +139,27 @@ export function multiplierEntries(r: Pick<TwApplyRequirement, 'multipliers' | 'c
   ]
 }
 
+// An empty cell as the parsers write it, also several of them run together ("------").
+// "?" is not one: it is ink that could not be read, so something is asked for there.
+const EMPTY_CELL = /^[\s\-—－]*$/
+
+/** The extra conditions of a requirement that hold something. */
+export function extraEntries(r: Pick<TwApplyRequirement, 'extra'>): [string, string][] {
+  return Object.entries(r.extra ?? {}).filter(([, v]) => typeof v === 'string' && !EMPTY_CELL.test(v))
+}
+
+/**
+ * The results tables of APCS groups print four subjects in one cell, and the reader runs them
+ * together: "國文英文數學APCS識讀" with "----10". Which value belongs to which subject is lost.
+ */
+export const isRunTogether = (column: string) => /apcs/i.test(column) && /[國英數學社自]/.test(column)
+
+/** What the first stage uses besides the GSAT: an APCS level or a skills test, with a level, a multiplier or both. */
+export function otherScreens(r: Pick<TwApplyRequirement, 'extra'>): ('APCS' | '術科')[] {
+  const names = extraEntries(r).map(([k]) => k)
+  return [...(names.some((k) => /apcs/i.test(k)) ? (['APCS'] as const) : []), ...(names.some((k) => k.includes('術科')) ? (['術科'] as const) : [])]
+}
+
 /**
  * Full mark of a weighted placement score: every GSAT and AST subject counts up to 60 levels and
  * the skills test up to 100 points (UAC Q&A). Checked for the 113 to 116 academic years only.

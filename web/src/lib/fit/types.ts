@@ -31,6 +31,7 @@ export type ReasonKey =
   | 'missingSubject'
   | 'missingEitherMaths'
   | 'unknownSubject'
+  | 'otherScreen'
   | 'belowThreshold'
   | 'eitherMaths'
   | 'belowListening'

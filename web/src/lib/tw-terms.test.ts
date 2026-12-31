@@ -1,4 +1,4 @@
-import { isPointScore, maxWeightedScore, multiplierEntries, thresholdEntries, twTerms } from './tw-terms'
+import { extraEntries, isPointScore, isRunTogether, maxWeightedScore, multiplierEntries, otherScreens, thresholdEntries, twTerms } from './tw-terms'
 
 test('zh keeps the official wording', () => {
   const t = twTerms('zh')
@@ -84,4 +84,23 @@ test('combos may carry a threshold, a multiplier or both', () => {
   expect(thresholdEntries({ thresholds: {}, combos: only })).toEqual([['國英社', '前標']])
   expect(multiplierEntries({ multipliers, combos: only })).toEqual([['學測科目組合', '10']])
   expect(multiplierEntries({ multipliers: {}, combos: [{ label: '國英社', multiplier: null }] })).toEqual([])
+})
+
+test('extra conditions: empty cells are left out, and columns the reader ran together are told apart', () => {
+  const extra = {
+    主修樂器: '鋼琴', 術科主修倍率: '15', 術科副修倍率: '--', '': '——', 國文英文數學APCS識讀: '----10', '?國文英文數學APCs識讀': '------', APCS識讀: '3級',
+  }
+  expect(extraEntries({ extra }).map(([k]) => k).sort()).toEqual(['APCS識讀', '主修樂器', '國文英文數學APCS識讀', '術科主修倍率'].sort())
+  for (const name of ['國文英文數學APCS識讀', '?國文英文數學APCs識讀', '定標準學自然APCS實作題', '篩選倍率學會自然APCS實作題']) expect(isRunTogether(name), name).toBe(true)
+  for (const name of ['APCS識讀', 'APCS 程式設計觀念', 'APCS觀念題', '術科主修倍率', '主修樂器']) expect(isRunTogether(name), name).toBe(false)
+  expect(extraEntries({ extra: null as never })).toEqual([])
+})
+
+test('other screens: APCS and a skills test, once each, only where something is asked for', () => {
+  const of = (extra: Record<string, string>) => otherScreens({ extra })
+  expect(of({ 'APCS 程式設計觀念': '3級，倍率 3', 'APCS 程式設計實作': '倍率 2', 術科主修檢定: '均標', 術科主修倍率: '--', 主修樂器: '鋼琴' })).toEqual(['APCS', '術科'])
+  expect(of({ 國文英文數學APCS識讀: '----10', 篩選倍率數學社會自然APCS實作: '------' })).toEqual(['APCS'])
+  // "?" is ink the reader could not make out: something is asked for there.
+  expect(of({ APCS實作: '?' })).toEqual(['APCS'])
+  expect(of({ APCS識讀: '', APCS實作: '--', 術科主修檢定: '－－', 主修樂器: '鋼琴', '': 'x' })).toEqual([])
 })

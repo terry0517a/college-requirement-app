@@ -50,6 +50,14 @@ test('the years of a SAT range read as a list', () => {
   expect(reasonText(r, en.fit, 'en')).toContain('(2024, 2023)')
 })
 
+test('a screen the site cannot compare is named in words a visitor knows', () => {
+  const on = (subject: string) => ({ key: 'otherScreen' as const, params: { subject, year: 2026 } })
+  expect(reasonText(on('APCS'), zh.fit, 'zh')).toBe('第一階段還採計「APCS」，本站無法比較')
+  expect(reasonText(on('術科'), zh.fit, 'zh')).toBe('第一階段還採計「術科」，本站無法比較')
+  expect(reasonText(on('APCS'), en.fit, 'en')).toBe('The first stage also uses APCS, which this site cannot compare')
+  expect(reasonText(on('術科'), en.fit, 'en')).toBe('The first stage also uses a skills test (術科), which this site cannot compare')
+})
+
 test('an unknown subject is shown as it is', () => {
   expect(reasonText({ key: 'unknownSubject', params: { subject: 'APCS觀念' } }, en.fit, 'en')).toContain('APCS觀念')
 })
