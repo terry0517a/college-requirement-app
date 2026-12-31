@@ -254,6 +254,11 @@ def test_header_she_zeng_maps_to_social():
     assert m[3] == ("thresholds", "社會") and m[4] == ("multipliers", "社會")
 
 
+def test_header_subject_combination_with_its_first_glyph_misread():
+    m = map_headers(["校系代碼", "校系名稱", "招生名額", "國文", "經測科目組合"])
+    assert m[4] == ("multipliers", "學測科目組合")
+
+
 def test_header_math_a_read_as_he_maps_to_math_a():
     # 115/002, 004-009, 011 (GitHub runner): the A of 數學A read as 合, cut-off 篩/選 glyphs prefix it
     m = map_headers(["校系代碼", "校系名稱", "招生名額", "數學合", "定標數學B", "?數學合", "篩選倍數學B"])
@@ -356,6 +361,20 @@ def test_113_single_glyph_confusions():
     assert res.rows_skipped == 0
     r = res.rows[0]
     assert (r.gender, r.name, r.overflow_tiebreak) == (None, "歷史學系", True)
+
+
+def test_sieve_cell_repairs_the_glyphs_left_in_the_stored_results():
+    # A and B in lower case, 會 read as 盲, 數 as 敷, 觀 as its Japanese form
+    for read, label, subjects, score in [
+        ("數學b8", "數學B8", ["數學B"], 8),
+        ("(國文+英文+社盲)29", "(國文+英文+社會)29", ["國文", "英文", "社會"], 29),
+        ("數b社23", "數B社23", ["數學B", "社會"], 23),
+        ("英數a24", "英數A24", ["英文", "數學A"], 24),
+        ("英敷B社30", "英數B社30", ["英文", "數學B", "社會"], 30),
+        ("(APCS観念題+APCS實作題)5", "(APCS觀念題+APCS實作題)5", [], 5),
+    ]:
+        lv = cac_sieve.parse_sieve_cell(read)
+        assert (lv.label, lv.subjects, lv.min_score) == (label, subjects, score)
 
 
 def test_square_blob_in_overflow_column_is_star_even_if_read_as_dash():

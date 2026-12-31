@@ -54,3 +54,57 @@ def test_0015_queues_every_school_of_the_116_rules_again_and_nothing_else(db):
     db.execute(_sql("0015"))
     left = db.execute("select job, roc_year, school_code from cac_fetch order by 1, 2, 3").fetchall()
     assert left == [("cac_rules", 115, "001"), ("cac_sieve", 115, "001")]
+
+
+def _step(order, label, subjects, score):
+    return {"order": order, "label": label, "subjects": subjects, "min_score": score}
+
+
+def test_0019_repairs_the_words_the_reader_got_wrong_and_nothing_else(db):
+    sid = ensure_source(db, "cac")
+    inst = _institution_id(db, {}, "國立臺灣大學", load_school_map(), sid, "u")
+
+    def stat(name, steps, pathway="tw_apply"):
+        pid = upsert_program(db, inst, name, sid, "u")
+        db.execute("""insert into admission_stat (program_id, year, pathway, sieve, source_id, source_url, fetched_at)
+                      values (%s, 2024, %s, %s, %s, 'img', now())""", (pid, pathway, Jsonb(steps) if steps is not None else None, sid))
+        return pid
+
+    def requirement(pid, req):
+        db.execute("""insert into admission_requirement (program_id, year, pathway, system_code, requirement, source_id, source_url, fetched_at)
+                      values (%s, 2024, 'tw_apply', 'tw_gsat', %s, %s, 'img', now())""", (pid, Jsonb(req), sid))
+
+    wrong = {
+        "甲": [_step(1, "(國文+英文+社盲)29", [], "29"), _step(2, "數學b8", [], "8"), _step(3, "自然9", ["自然"], "9")],
+        "乙": [_step(1, "數b社23", [], "23"), _step(2, "(國文+社盲)21", [], "21")],
+        "丙": [_step(1, "英數a24", [], "24"), _step(2, "英敷B社30", [], "30")],
+        "丁": [_step(1, "(APCS観念題+APCS實作題)5", [], "5")],
+    }
+    fine = [_step(1, "英數A自33", ["英文", "數學A", "自然"], "33"), _step(2, "術科主修85", [], "85")]
+    ids = {n: stat(n, s) for n, s in wrong.items()}
+    ids["戊"] = stat("戊", fine)
+    stat("己", None)
+    requirement(ids["甲"], {"multipliers": {"國文": None}, "extra": {"經測科目組合": "3", "主修樂器": "鋼季"}, "quota": 7})
+    requirement(ids["乙"], {"multipliers": {}, "extra": {"經測科目組合": "u"}})
+    requirement(ids["丙"], {"multipliers": {"學測科目組合": "4"}, "extra": {"經測科目組合": "9"}})   # both read: left for a person
+    requirement(ids["丁"], {"multipliers": {}, "extra": {"經測科目組合": "?"}})                    # not a number: left as it is
+    requirement(ids["戊"], {"multipliers": {}, "extra": {"主修樂器": "長笛"}})
+
+    def state():
+        return (dict(db.execute("select p.name_zh, s.sieve from admission_stat s join program p on p.id = s.program_id").fetchall()),
+                dict(db.execute("select p.name_zh, r.requirement from admission_requirement r join program p on p.id = r.program_id").fetchall()))
+
+    db.execute(_sql("0019"))
+    steps, reqs = state()
+    assert steps["甲"] == [_step(1, "(國文+英文+社會)29", ["國文", "英文", "社會"], "29"), _step(2, "數學B8", ["數學B"], "8"), _step(3, "自然9", ["自然"], "9")]
+    assert steps["乙"] == [_step(1, "數B社23", ["數學B", "社會"], "23"), _step(2, "(國文+社會)21", ["國文", "社會"], "21")]
+    assert steps["丙"] == [_step(1, "英數A24", ["英文", "數學A"], "24"), _step(2, "英數B社30", ["英文", "數學B", "社會"], "30")]
+    assert steps["丁"] == [_step(1, "(APCS觀念題+APCS實作題)5", [], "5")]
+    assert steps["戊"] == fine and steps["己"] is None
+    assert reqs["甲"] == {"multipliers": {"國文": None, "學測科目組合": "3"}, "extra": {"主修樂器": "鋼琴"}, "quota": 7}
+    assert reqs["乙"] == {"multipliers": {"學測科目組合": "5"}, "extra": {}}   # a lone 5 is read as u
+    assert reqs["丙"] == {"multipliers": {"學測科目組合": "4"}, "extra": {"經測科目組合": "9"}}
+    assert reqs["丁"] == {"multipliers": {}, "extra": {"經測科目組合": "?"}}
+    assert reqs["戊"] == {"multipliers": {}, "extra": {"主修樂器": "長笛"}}
+    db.execute(_sql("0019"))   # applying it twice is harmless
+    assert state() == (steps, reqs)

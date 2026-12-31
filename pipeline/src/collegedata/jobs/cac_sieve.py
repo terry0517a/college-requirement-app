@@ -138,7 +138,7 @@ def requirement_from_row(r: SieveRow, image_url: str, partial: bool = False) -> 
         "quota": r.quota,
         "thresholds": r.thresholds,
         "multipliers": {k: (str(v) if v is not None else None) for k, v in r.multipliers.items()},
-        "extra": r.extra,
+        "extra": {k: MAJOR_REPAIRS.get(v, v) if MAJOR_HEADER in k else v for k, v in r.extra.items()},
         "sources": {"sieve_image": image_url},
     }
 

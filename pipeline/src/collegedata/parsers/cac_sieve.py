@@ -315,14 +315,17 @@ OCR_CONFUSIONS = {
     "name_repairs": {"劇學系": "戲劇學系", "育計": "會計"},
     # --- observed with the PP-OCRv5 model on the full 113 and 114 台大 (001) images ---
     # header text only (never data cells): 會 read as 曾; 115 runner (002, 004-009, 011): 數學A's A read as 合
-    "header_text": {"社曾": "社會", "數學合": "數學A"},
+    # 113: the 學 of 學測 read as 經
+    "header_text": {"社曾": "社會", "數學合": "數學A", "經測": "學測"},
     # the 【】 of the group marker above a table are read as ( ) or [ ]
     "marker_open": "【([（",
     "marker_close": "】)]）",
     # quota_dots: an integer quota read with a dot (11 -> 1.1) -> dots dropped (parse_quota)
     # --- observed with the PP-OCRv5 model on the 113 台大 image only (single glyphs, own column only) ---
-    # sieve cells: the 會 of 社會 read as 曾 (applied to sieve-cell labels, not other data cells)
-    "sieve_text": {"社曾": "社會"},
+    # sieve cells: the 會 of 社會 read as 曾 or 盲, 數 as 敷, A and B in lower case, 觀 as its Japanese
+    # form (applied to sieve-cell labels, not other data cells)
+    "sieve_text": {"社曾": "社會", "社盲": "社會", "敷": "數", "數學a": "數學A", "數學b": "數學B", "數a": "數A", "數b": "數B",
+                   "観": "觀"},
     # 英聽 A read as 合
     "listening": {"合": "A"},
     # a lone multiplier 5 read as u

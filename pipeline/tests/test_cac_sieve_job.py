@@ -272,6 +272,9 @@ def test_known_misreadings_of_a_major_are_repaired(db, httpx_mock):
     rows = [_major("001532", "鋼季", 19), _major("001532", "豎<", 1), _major("001532", "聲樂", 8)]
     r = run_job(_job(max_schools=1, parse=_noisy(0, rows)), db)
     assert r.status == "success" and _written(db) == ["音樂學系(聲樂)", "音樂學系(豎琴)", "音樂學系(鋼琴)"]
+    # ... and the page shows the repaired word too, not only the name
+    shown = db.execute("select requirement->'extra'->>'主修樂器' from admission_requirement").fetchall()
+    assert sorted(v for (v,) in shown) == sorted(["鋼琴", "豎琴", "聲樂"])
 
 def _quotas(db):
     return db.execute("""select p.name_zh, (q.requirement->>'quota')::int from admission_requirement q
