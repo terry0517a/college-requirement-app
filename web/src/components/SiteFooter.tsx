@@ -20,6 +20,7 @@ export default function SiteFooter({ locale, dict }: { locale: Locale; dict: Dic
           <p className="font-serif text-base font-bold text-ink">{dict.site.name}</p>
           <p className="max-w-xl leading-relaxed">{dict.site.tagline}</p>
           <p className="max-w-xl text-xs leading-relaxed">{dict.about.disclaimerBody1}</p>
+          <p className="text-xs">{dict.site.madeBy}</p>
         </div>
         <ul className="flex flex-wrap content-start gap-x-5 lg:-mt-1.5 lg:justify-end">
           {links.map((l) => (

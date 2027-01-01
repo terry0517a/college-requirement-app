@@ -3,7 +3,14 @@ import { connection } from 'next/server'
 import { getWriteSql } from '@/db/write-client'
 import { caseSummary } from '@/lib/cases/admin'
 import { countNewReports } from '@/lib/cases/report'
+import { isPasswordShort } from '@/lib/admin/password'
 import AdminShell from './AdminShell'
+
+async function PasswordNote() {
+  await connection()
+  if (!isPasswordShort()) return null
+  return <p className="mt-6 max-w-xl">後台密碼少於 16 個字元，比較容易被猜中。請到 Vercel 把 ADMIN_PASSWORD 換成更長的隨機密碼，再重新部署。</p>
+}
 
 async function Waiting() {
   await connection()
@@ -33,6 +40,7 @@ export default function AdminIndex() {
     <AdminShell>
       <h1 className="mb-4 text-2xl font-semibold">等你處理</h1>
       <Waiting />
+      <PasswordNote />
     </AdminShell>
   )
 }

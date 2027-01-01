@@ -1,5 +1,11 @@
+import re
 from dataclasses import dataclass
 from typing import Callable, Literal, Protocol
+
+import httpx
+import psycopg
+
+from collegedata.cac_http import BusyError
 
 MIN_ROW_RATIO = 0.5
 MAX_ATTEMPTS = 2
@@ -16,6 +22,7 @@ class FetchResult:
     status: Literal["success", "failed"]
     rows_written: int | None
     error: str | None
+    temporary: bool = False  # a source or the database was out of reach: worth another run later
 
 
 REGISTRY: dict[str, Callable[[], Job]] = {}
@@ -23,6 +30,23 @@ REGISTRY: dict[str, Callable[[], Job]] = {}
 
 class RowCountDropped(Exception):
     pass
+
+
+def is_temporary(exc: BaseException | None) -> bool:
+    """Whether the error is an outage (no connection, busy, HTTP 429 or 5xx), not a fault of ours.
+
+    Some jobs replace httpx's error by their own, which starts with "HTTP <status>": httpx's holds the
+    whole address, API key included.
+    """
+    while exc is not None:
+        if isinstance(exc, (httpx.TransportError, BusyError, psycopg.OperationalError)):
+            return True
+        if isinstance(exc, httpx.HTTPStatusError):
+            return exc.response.status_code == 429 or exc.response.status_code >= 500
+        if re.match(r"HTTP (429|5\d\d)\b", str(exc)):
+            return True
+        exc = exc.__cause__ or exc.__context__
+    return False
 
 
 def _attempt(job: Job, conn) -> int:
@@ -70,7 +94,7 @@ def run_job(job: Job, conn) -> FetchResult:
             result = FetchResult("failed", None, f"{type(exc).__name__}: {exc}")
             break
         except Exception as exc:  # noqa: BLE001 - recorded in fetch_log
-            result = FetchResult("failed", None, f"{type(exc).__name__}: {exc}")
+            result = FetchResult("failed", None, f"{type(exc).__name__}: {exc}", is_temporary(exc))
             if not getattr(job, "retryable", True):
                 break
 

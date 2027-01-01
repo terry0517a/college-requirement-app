@@ -1,9 +1,36 @@
 import argparse
 import sys
+import time
+
+import psycopg
 
 from collegedata import owner_notice
 from collegedata.db import connect
-from collegedata.runner import REGISTRY, run_job
+from collegedata.runner import REGISTRY, FetchResult, run_job
+
+# A source (or the database) that is out of reach for a moment is no reason to report a failure:
+# the job is run once more after this wait, in a new connection.
+RETRY_WAIT_S = 600
+
+
+def _run_once(job_name: str) -> FetchResult:
+    with connect() as conn:
+        result = run_job(REGISTRY[job_name](), conn)
+        conn.commit()
+    return result
+
+
+def _run(job_name: str) -> FetchResult:
+    try:
+        result = _run_once(job_name)
+        reason = result.error
+        if result.status == "success" or not result.temporary:
+            return result
+    except psycopg.OperationalError as exc:
+        reason = type(exc).__name__
+    print(f"{job_name}: out of reach ({reason}); one more try in {RETRY_WAIT_S // 60} minutes", file=sys.stderr, flush=True)
+    time.sleep(RETRY_WAIT_S)
+    return _run_once(job_name)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -23,9 +50,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"unknown job: {args.job_name}", file=sys.stderr)
         return 1
 
-    with connect() as conn:
-        result = run_job(REGISTRY[args.job_name](), conn)
-        conn.commit()
+    result = _run(args.job_name)
     if result.status == "failed":
         print(result.error, file=sys.stderr)
         return 1

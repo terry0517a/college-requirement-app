@@ -73,6 +73,7 @@ export default async function AboutPage({ params }: PageProps<'/[locale]/about'>
       <section className="space-y-4">
         <h2 className={h2}>{t.purposeTitle}</h2>
         <p>{t.purposeBody}</p>
+        <p>{t.madeBy}</p>
         <p>{t.purposeIndependent}</p>
       </section>
       <section className="space-y-4">

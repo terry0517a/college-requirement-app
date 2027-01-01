@@ -1,3 +1,9 @@
+import httpx
+import pytest
+
+from collegedata.cac_http import BusyError
+from collegedata.jobs.openalex import OpenAlexError
+from collegedata.jobs.scorecard import ScorecardHttpError
 from collegedata.runner import run_job
 
 class FakeJob:
@@ -87,3 +93,41 @@ def test_keep_writes_failure_keeps_job_writes(db):
     r = run_job(ProgressJob(), db)
     assert r.status == "failed" and "Progress: all units failed" in r.error
     assert db.execute("select count(*) from source where code='tmp'").fetchone()[0] == 1
+
+
+def _http_error(status):
+    request = httpx.Request("GET", "https://example.test/")
+    return httpx.HTTPStatusError("bad", request=request, response=httpx.Response(status, request=request))
+
+
+@pytest.mark.parametrize("exc, temporary", [
+    (httpx.ConnectTimeout("slow"), True),
+    (_http_error(503), True),
+    (_http_error(429), True),
+    (_http_error(404), False),
+    (BusyError("https://example.test/"), True),
+    (ScorecardHttpError("HTTP 502 for https://example.test/ page 3"), True),
+    (ScorecardHttpError("HTTP 403 for https://example.test/ page 3"), False),
+    (ValueError("layout changed"), False),
+])
+def test_an_outage_is_told_apart_from_a_real_error(db, exc, temporary):
+    class Job:
+        name = "fake"
+
+        def run(self, conn):
+            raise exc
+
+    assert run_job(Job(), db).temporary is temporary
+
+
+def test_an_outage_is_recognised_behind_an_error_that_hides_it(db):
+    class Job:
+        name = "fake"
+
+        def run(self, conn):
+            try:
+                raise httpx.ReadTimeout("slow")
+            except httpx.TransportError:
+                raise OpenAlexError("ReadTimeout on page 2") from None
+
+    assert run_job(Job(), db).temporary is True

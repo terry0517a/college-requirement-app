@@ -179,6 +179,7 @@ test.describe('404 page', () => {
 test('footer links to About, privacy and the report form with the current path', async ({ page }) => {
   await page.goto('/zh/schools/1')
   const footer = page.locator('footer')
+  await expect(footer).toContainText('由 Terry Wang 製作')
   await expect(footer.getByRole('link', { name: '關於' })).toHaveAttribute('href', '/zh/about')
   await expect(footer.getByRole('link', { name: '回報錯誤' })).toHaveAttribute('href', '/zh/report?path=%2Fzh%2Fschools%2F1')
   await footer.getByRole('link', { name: '隱私' }).click()

@@ -166,6 +166,8 @@
 
 三個 cac job、`jctv`、`moe` 與 `tw_tidy` 不需要額外 secret，只用 `DATABASE_URL`。
 
+來源網站或資料庫暫時連不上（逾時、HTTP 429 或 5xx）時，job 會等 10 分鐘再跑一次；第二次還是失敗才算失敗、才會開 issue 通知。資料格式改變之類的真正錯誤不會重試，會直接通知。
+
 另有兩個獨立的 workflow：`owner-notice`（每天 01:30 UTC，見下方「有內容等你處理時的通知」）與 `keepalive`（每週一，見最後一節）。
 
 ## 整理台灣校系名稱（tw_tidy）
