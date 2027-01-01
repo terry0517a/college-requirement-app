@@ -140,3 +140,17 @@ test('TW: a technical university programme carries its newest minimum and weight
   const p = (await getFitData('TW')).programs.find((x) => x.id === 202)!
   expect(p.tw).toMatchObject({ sieve: null, thresholds: null, tech: { year: 2026, min: 80, weights: { 英文: 1, 數學A: 1 }, source: { name: '技專校院招生委員會聯合會' } } })
 })
+
+test('US: a school without an SAT range gets one from its ACT range; an SAT range is never replaced', async () => {
+  const act = (p25: number, p75: number) => ({ act: { composite: { p25, p75 } } })
+  try {
+    for (const [year, a] of [[2024, act(25, 32)], [2023, act(25, 30)]] as const)
+      await sql`insert into admission_requirement (program_id, year, pathway, system_code, requirement, source_id, source_url, fetched_at)
+        values (1101, ${year}, 'us_freshman', 'us_sat', ${JSON.stringify(a)}::jsonb, 4, 'https://collegescorecard.ed.gov/school/?900001', now())`
+    const d = await getFitData('US')
+    expect(d.institutions.find((i) => i.id === 11)!.sat).toMatchObject({ p25: 1210, p75: 1400, years: [2024, 2023], act: { p25: 25, p75: 31 } })
+    expect(d.institutions.find((i) => i.id === 10)!.sat!.act).toBeUndefined()
+  } finally {
+    await sql`delete from admission_requirement where program_id = 1101`
+  }
+})

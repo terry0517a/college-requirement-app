@@ -1,6 +1,7 @@
 import 'server-only'
 import { sql } from '@/db/client'
 import type { SieveStep, TwApplyRequirement, UacSubject } from '@/db/types'
+import { actToSat } from '@/lib/fit/convert'
 import type { FitData, FitInstitution, FitProgram, Prov } from '@/lib/fit/types'
 import { otherScreens, thresholdEntries } from '@/lib/tw-terms'
 import { toNum } from './program'
@@ -41,31 +42,38 @@ export async function getFitData(country: 'TW' | 'US'): Promise<FitData> {
   const techMap = new Map<number, NonNullable<FitProgram['tw']>['tech']>()
 
   if (country === 'US') {
-    const sat = await sql<(ProvRow & { institution_id: number; year: number; p25: number; p75: number })[]>`
-      select * from (
-        select x.*, row_number() over (partition by institution_id order by year desc) as rn from (
-          select distinct on (p.institution_id, r.year) p.institution_id, r.year,
-                 (r.requirement->'sat'->'total'->>'p25')::float8 as p25,
-                 (r.requirement->'sat'->'total'->>'p75')::float8 as p75,
-                 s.name as source_name, r.source_url, r.fetched_at
-          from admission_requirement r
-          join program p on p.id = r.program_id and p.code = 'all'
-          join institution i on i.id = p.institution_id and i.country_code = 'US'
-          join source s on s.id = r.source_id
-          where r.pathway = 'us_freshman'
-            and r.requirement->'sat'->'total'->>'p25' is not null
-            and r.requirement->'sat'->'total'->>'p75' is not null
-          order by p.institution_id, r.year, r.fetched_at desc, r.id desc) x) y
-      where rn <= 3 order by institution_id, year desc`
-    const by = new Map<number, (typeof sat)[number][]>()
-    for (const r of sat) by.set(r.institution_id, [...(by.get(r.institution_id) ?? []), r])
+    type Range = { p25: number; p75: number }
+    const ranges = await sql<(ProvRow & { institution_id: number; year: number; sat: Range | null; act: Range | null })[]>`
+      select distinct on (p.institution_id, r.year) p.institution_id, r.year,
+             r.requirement->'sat'->'total' as sat, r.requirement->'act'->'composite' as act,
+             s.name as source_name, r.source_url, r.fetched_at
+      from admission_requirement r
+      join program p on p.id = r.program_id and p.code = 'all'
+      join institution i on i.id = p.institution_id and i.country_code = 'US'
+      join source s on s.id = r.source_id
+      where r.pathway = 'us_freshman'
+      order by p.institution_id, r.year desc, r.fetched_at desc, r.id desc`
+    const whole = (x: Range | null): Range | null => (x && x.p25 !== null && x.p75 !== null ? { p25: Number(x.p25), p75: Number(x.p75) } : null)
+    const mean = (xs: number[]) => xs.reduce((m, x) => m + x, 0) / xs.length
+    const by = new Map<number, (typeof ranges)[number][]>()
+    for (const r of ranges) by.set(r.institution_id, [...(by.get(r.institution_id) ?? []), r])
     for (const [id, rs] of by) {
-      satMap.set(id, {
-        p25: rs.reduce((a, r) => a + r.p25, 0) / rs.length,
-        p75: rs.reduce((a, r) => a + r.p75, 0) / rs.length,
-        years: rs.map((r) => r.year),
-        source: prov(rs[0]),
+      // The latest three years that have a range; ACT only for a school that publishes no SAT at all.
+      const latest = (k: 'sat' | 'act') => rs.flatMap((r) => (whole(r[k]) ? [{ r, ...whole(r[k])! }] : [])).slice(0, 3)
+      const sat = latest('sat')
+      if (sat.length > 0) {
+        satMap.set(id, { p25: mean(sat.map((x) => x.p25)), p75: mean(sat.map((x) => x.p75)), years: sat.map((x) => x.r.year), source: prov(sat[0].r) })
+        continue
+      }
+      const act = latest('act').flatMap((x) => {
+        const [lo, hi] = [actToSat(x.p25), actToSat(x.p75)]
+        return lo === null || hi === null ? [] : [{ ...x, lo, hi }]
       })
+      if (act.length > 0)
+        satMap.set(id, {
+          p25: mean(act.map((x) => x.lo)), p75: mean(act.map((x) => x.hi)), years: act.map((x) => x.r.year), source: prov(act[0].r),
+          act: { p25: mean(act.map((x) => x.p25)), p75: mean(act.map((x) => x.p75)) },
+        })
     }
     const costs = await sql<{ institution_id: number; year: number; local: number | null; oos: number | null; currency: string }[]>`
       select distinct on (c.institution_id) c.institution_id, c.year,

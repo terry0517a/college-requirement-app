@@ -200,6 +200,12 @@ describe('US programs', () => {
     expect(r.approximate).toBe(true)
     expect(r.reasons).toContainEqual(expect.objectContaining({ key: 'convertedFromAct', params: expect.objectContaining({ act: 35 }) }))
   })
+  test('a school that publishes only an ACT range is compared through the concordance, and says so', () => {
+    const actOnly = inst({ ...testOptional, sat: { p25: 1210, p75: 1420, years: [2024], source: prov, act: { p25: 25, p75: 32 } } })
+    const r = computeFit(usProfile({ sat: { rw: 650, math: 650 } }), p1001, actOnly)
+    expect(r).toMatchObject({ tier: 'match', approximate: true })
+    expect(r.reasons).toContainEqual(expect.objectContaining({ key: 'rangeFromAct', params: { p25: 25, p75: 32 } }))
+  })
   test('GSAT converts (>=3 subjects) and is approximate', () => {
     const r = computeFit(tw({ 國文: 15, 英文: 15, 數學A: 15 }), p1001, stanford)
     expect(r.approximate).toBe(true)

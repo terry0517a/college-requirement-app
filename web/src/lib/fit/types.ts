@@ -9,7 +9,8 @@ export type FitInstitution = {
   region: string | null
   tuition: { year: number; local: number | null; outOfState: number | null; currency: string } | null
   strengthFields: string[]
-  sat: { p25: number; p75: number; years: number[]; source: Prov } | null
+  /** `act` is set when the school publishes only an ACT range and p25 / p75 were converted from it. */
+  sat: { p25: number; p75: number; years: number[]; source: Prov; act?: { p25: number; p75: number } } | null
 }
 export type FitProgram = {
   id: number
@@ -47,6 +48,7 @@ export type ReasonKey =
   | 'satVsRange'
   | 'convertedFromGsat'
   | 'convertedFromAct'
+  | 'rangeFromAct'
   | 'strengthMatch'
   | 'withinBudget'
   | 'overBudget'

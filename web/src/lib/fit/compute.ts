@@ -216,7 +216,11 @@ function usFit(profile: Profile, inst: FitInstitution): FitResult {
     return insufficient(reason('needTest'))
   }
   if (!inst.sat) return insufficient(reason('noSatRange'))
-  const { p25, p75, years, source } = inst.sat
+  const { p25, p75, years, source, act } = inst.sat
+  if (act) {
+    approximate = true
+    info.push(reason('rangeFromAct', { p25: Math.round(act.p25), p75: Math.round(act.p75) }))
+  }
   const tier: Tier = sat < p25 ? 'reach' : sat <= p75 ? 'match' : 'safety'
   const mid = (p25 + p75) / 2
   const score = (sat - mid) / Math.max(p75 - p25, 10)
