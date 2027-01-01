@@ -526,6 +526,29 @@ def test_a_skills_test_name_that_was_misread_is_not_published():
         cac_sieve.check_two_line_labels([cac_sieve.parse_sieve_cell("(素描+彩技去)12")])
     cac_sieve.check_two_line_labels([cac_sieve.parse_sieve_cell("(素描+彩繪技法)12"), cac_sieve.parse_sieve_cell("國英12")])
 
+@pytest.mark.parametrize("read, right", [
+    ("美術鑑宜36", "美術鑑賞36"),                            # header and steps, 114 臺灣藝術大學
+    ("彩缝技法69", "彩繪技法69"),                            # 114, school 100
+    ("體商百分等級12.64", "體育百分等級12.64"),              # 113, three schools
+    ("(素描+彩缝技法+美術鑑宜)242", "(素描+彩繪技法+美術鑑賞)242"),
+    ("國英數B24", "國英數B24"),
+])
+def test_a_skills_test_with_one_character_misread_gets_its_name_back(read, right):
+    level = cac_sieve.parse_sieve_cell(read)
+    cac_sieve.check_two_line_labels([level, None])
+    assert level.label == right
+
+def test_skills_test_names_are_only_repaired_when_one_character_is_off():
+    assert cac_sieve.skill_name("美術鑑宜") == "美術鑑賞"
+    assert cac_sieve.skill_name("英聽") == "英聽"
+    for other in ("素苗", "彩技去", "水墨技法", "術科", ""):   # two characters alone say too little
+        assert cac_sieve.skill_name(other) == other
+
+def test_a_closing_bracket_lost_by_the_reader_is_put_back():
+    level = cac_sieve.parse_sieve_cell("(國文+英文15")          # 114 臺灣藝術大學
+    assert (level.label, level.subjects, level.min_score) == ("(國文+英文)15", ["國文", "英文"], Decimal("15"))
+    assert cac_sieve.parse_sieve_cell("(國文+英文)16").label == "(國文+英文)16"
+
 def test_a_lone_quota_of_five_read_as_u():
     assert cac_sieve.parse_quota("u") == 5
 

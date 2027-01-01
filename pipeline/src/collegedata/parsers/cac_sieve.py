@@ -226,6 +226,8 @@ def parse_sieve_cell(s: str) -> SieveLevel | None:
     m = _CELL.match(t)
     if not m or re.fullmatch(r"[\d.]+", m.group(1)):  # bare number: the lazy group swallowed a digit
         return None
+    if "(" in t and ")" not in t:
+        t = f"({m.group(1)}){m.group(2)}"
     return SieveLevel(order=0, label=t, subjects=expand_subjects(m.group(1)),
                       min_score=Decimal(m.group(2)))
 
@@ -645,10 +647,19 @@ def _split_where_crossed(gray: np.ndarray, trows: list[tuple[int, int]], x0: int
     return groups
 
 
+def skill_name(text: str) -> str:
+    """The skills test that text names with exactly one character misread, else text as it is."""
+    near = [s for s in TWO_LINE_SKILLS
+            if len(s) == len(text) >= 4 and sum(a != b for a, b in zip(s, text)) == 1]
+    return near[0] if len(near) == 1 else text
+
+
 def check_two_line_labels(levels: list[SieveLevel | None]) -> None:
-    """Raise ValueError when a screening step names a test that is neither a subject nor a skills test."""
+    """Put a misread skills test right in each screening step; raise ValueError when a step still
+    names a test that is neither a subject nor a skills test."""
     for level in levels:
         if level is not None and not level.subjects:
+            level.label = re.sub(r"[^\d.()+]+", lambda m: skill_name(m.group()), level.label)
             names = re.sub(r"[\d.]+$", "", level.label).strip("()").split("+")
             if not all(n in SUBJECT_NAMES or n in TWO_LINE_SKILLS for n in names):
                 raise ValueError(f"unknown test in {level.label!r}")
@@ -672,7 +683,7 @@ def _parse_two_line_table(gray: np.ndarray, cols: list[tuple[int, int]], groups:
         texts = parts(head, col)  # [block title], own label, [label of the lower line]
         header_texts.append(texts[1] if len(texts) > 1 else texts[0])
         if len(texts) > 2 and texts[2]:
-            lower[i] = texts[2]
+            lower[i] = skill_name(texts[2])
     mapping = map_headers(header_texts)
     unknown = [t for t in lower.values() if t not in TWO_LINE_SKILLS and t != "英聽"]
     if mapping is None or _missing_core(mapping) or unknown:

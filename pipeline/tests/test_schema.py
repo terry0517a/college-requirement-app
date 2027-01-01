@@ -320,3 +320,11 @@ def test_requeue_of_screening_images_keeps_the_ones_that_were_read_whole(db):
     db.execute((MIGRATIONS_DIR / "0022_requeue_cac_sieve_skills.sql").read_text())
     left = db.execute("select job, roc_year, school_code from cac_fetch order by 1, 2, 3").fetchall()
     assert left == [("cac_rules", 113, "022"), ("cac_sieve", 113, "001"), ("cac_sieve", 114, "002")]
+
+
+def test_0023_requeues_only_screening_images_with_a_skipped_row(db):
+    for job, code, skipped in (("cac_sieve", "001", 0), ("cac_sieve", "022", 1), ("cac_rules", "022", 1)):
+        db.execute("insert into cac_fetch (job, roc_year, school_code, url, status, rows_written, rows_skipped, attempts, fetched_at) "
+                   "values (%s, 113, %s, 'u', 'done', 5, %s, 1, now())", (job, code, skipped))
+    db.execute((MIGRATIONS_DIR / "0023_requeue_cac_sieve_skill_names.sql").read_text())
+    assert db.execute("select job, school_code from cac_fetch order by 1, 2").fetchall() == [("cac_rules", "022"), ("cac_sieve", "001")]

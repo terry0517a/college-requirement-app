@@ -302,3 +302,23 @@ def test_programmes_get_this_sites_english_name_and_keep_chinese_when_a_part_is_
                   values (%s, 'Biology', %s, 'u', now())""", (us, ensure_source(db, "hipo")))
     run_job(TwTidyJob(), db)
     assert db.execute("select name_en from program where institution_id = %s", (us,)).fetchone()[0] == "Biology"
+
+
+def _star(db, pid, year):
+    """What the star-recommendation job writes."""
+    db.execute("""insert into admission_stat (program_id, year, pathway, admitted_count, source_id, source_url, fetched_at)
+                  values (%s, %s, 'tw_star', 1, %s, 'pdf', now())""", (pid, year, ensure_source(db, "cac")))
+
+
+def test_a_major_written_in_the_star_tables_brackets_is_the_same_programme(db):
+    inst = _school(db, "國立臺灣藝術大學")
+    a = _prog(db, inst, "音樂學系(單簧管/豎笛)"); _image(db, a, 2026, "056052"); _rules(db, a, 2027, "056052")
+    b = _prog(db, inst, "音樂學系《單簧管(豎笛)》"); _star(db, b, 2024)
+    c = _prog(db, inst, "音樂學系《擊樂》"); _star(db, c, 2024)   # the star table alone names it
+    d = _prog(db, inst, "音樂學系(長笛)"); _image(db, d, 2026, "056052")
+    e = _prog(db, inst, "音樂學系《長笛》"); _star(db, e, 2024)
+    assert _tidy(db) == 3
+    assert _names(db, inst) == ["音樂學系(單簧管/豎笛)", "音樂學系(擊樂)", "音樂學系(長笛)"]
+    assert ("stat", 2024, "tw_star") in _rows(db, d)   # the page that was there first keeps its address
+    assert ("stat", 2024, "tw_star") in _rows(db, a)
+    assert _tidy(db) == 0

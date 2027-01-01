@@ -1,6 +1,6 @@
 import pytest
 
-from collegedata.tw_names import Vocabulary, match_key, resolve_misread
+from collegedata.tw_names import Vocabulary, match_key, plain_major, resolve_misread
 
 
 @pytest.mark.parametrize("a, b", [
@@ -89,3 +89,10 @@ def test_two_real_instruments_are_never_a_misreading_of_one_another(name, vouche
 
 def test_a_misread_instrument_still_maps_to_the_real_one():
     assert _resolve("音樂學系(中提零)", ["音樂學系(中提琴)"]) == "音樂學系(中提琴)"
+
+
+def test_a_major_in_the_star_tables_brackets_is_spelled_as_everywhere_else():
+    assert plain_major("音樂學系《單簧管(豎笛)》") == "音樂學系(單簧管/豎笛)"
+    assert plain_major("音樂學系(臺北校區)《鋼琴》") == "音樂學系(臺北校區)(鋼琴)"
+    assert plain_major("音樂學系(鋼琴)") == "音樂學系(鋼琴)"
+    assert match_key("音樂學系《鋼琴》") == match_key("音樂學系(鋼琴)")

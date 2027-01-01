@@ -13,6 +13,7 @@ from collegedata.jobs.cac_common import BASE, Budget, UnitQualityError, finish, 
 from collegedata.jobs.uac import UnknownSchoolError, _institution_id, load_school_map
 from collegedata.parsers.cac_star import StarRow, parse_star_pdf
 from collegedata.sources import ensure_source
+from collegedata.tw_names import plain_major
 
 PATHWAY = "tw_star"
 # Departments of group 8 (medicine, dentistry) hold interviews after the ranking, so their table
@@ -97,7 +98,7 @@ class CacStarJob:
                 raise UnitQualityError(f"no rows in {url}")
             inst_id = _institution_id(conn, cache, school, school_map, source_id, url)
             for row in rows:
-                self._store(conn, upsert_program(conn, inst_id, row.name, source_id, url), roc + 1911,
+                self._store(conn, upsert_program(conn, inst_id, plain_major(row.name), source_id, url), roc + 1911,
                             GROUPS[group], row, source_id, url)
                 written += 1
         return written, 0

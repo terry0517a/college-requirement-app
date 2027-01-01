@@ -4,7 +4,8 @@ Several sources name a programme: all are text except the screening image, which
 programme of its own, so a programme's years ended up on two or more pages. This job joins them:
 
 1. names with the same key (tw_names.match_key) are one programme;
-2. a name stored before a misreading was listed in the parser's table is repaired;
+2. a name stored before a misreading was listed in the parser's table is repaired, and a major in
+   《》 (the star-recommendation tables) is written in parentheses like everywhere else;
 3. a name only ever read off an image that is one character away from a name a text source vouches
    for is that programme (tw_names.resolve_misread);
 4. a programme with nothing stored and no case pointing at it is removed.
@@ -26,7 +27,7 @@ from psycopg.types.json import Jsonb
 from collegedata.fields import classify_tw_program
 from collegedata.jobs.cac_common import combine_requirements
 from collegedata.parsers.cac_sieve import repair_program_name
-from collegedata.tw_names import Vocabulary, match_key, resolve_misread
+from collegedata.tw_names import Vocabulary, match_key, plain_major, resolve_misread
 from collegedata.tw_names_en import english_name
 
 APPLY = "tw_apply"
@@ -134,12 +135,13 @@ class _Tidy:
         return set(self.codes[p.id]) | self.results[p.id]
 
     def _rank(self, p: Programme):
-        """The programme whose name is kept: rules page, then placement results, then the newest image."""
+        """The programme that is kept: one spelled as the other sources do, then rules page, then
+        placement results, then the newest image."""
         newest = max((y for y, _ in self._years(p)), default=0)
-        return (p.rules_year, p.placed, newest, -p.id)
+        return (plain_major(p.name) == p.name, p.rules_year, p.placed, newest, -p.id)
 
     def _school(self, members: list[Programme]) -> None:
-        repaired = {p.id: p.name if p.vouched else repair_program_name(p.name) for p in members}
+        repaired = {p.id: plain_major(p.name if p.vouched else repair_program_name(p.name)) for p in members}
         groups: dict[str, list[Programme]] = defaultdict(list)
         for p in members:
             groups[match_key(repaired[p.id])].append(p)
@@ -236,7 +238,7 @@ class _Tidy:
             self.conn.execute("update admission_stat set program_id = %s where id = %s", (kept, aid))
 
     def _rename(self, p: Programme, name: str) -> None:
-        log.warning("tw_tidy: %s renamed「%s」: a misreading the parser now repairs", self._label(p), name)
+        log.warning("tw_tidy: %s renamed「%s」", self._label(p), name)
         self.conn.execute("update program set name_zh = %s, field_code = %s where id = %s",
                           (name, classify_tw_program(name), p.id))
         p.name = name

@@ -13,7 +13,7 @@ from typing import Iterable
 # page spells 導覽 as 導覧).
 _VARIANTS = str.maketrans({"台": "臺", "覧": "覽"})
 _DASHES = re.compile(r"[\u2010-\u2015\u2212_]")
-_DROPPED = re.compile(r"[\s・·‧.•∙･()\[\]{}「」『』、,;:/]")
+_DROPPED = re.compile(r"[\s・·‧.•∙･()\[\]{}「」『』《》〈〉【】〔〕、,;:/]")
 
 # Characters that tell two real programmes of one department apart. A pair of them is never a
 # misreading: 甲組 and 乙組, A組 and B組, (男) and (女) differ in exactly one character.
@@ -35,6 +35,11 @@ def major_name(value: str) -> str:
 
 def with_major(name: str, major: str | None) -> str:
     return f"{name}({major})" if major else name
+
+
+def plain_major(name: str) -> str:
+    """音樂學系《鋼琴》, as the star-recommendation tables write a major, spelled 音樂學系(鋼琴)."""
+    return re.sub(r"《(.+)》$", lambda m: f"({major_name(m.group(1))})", name)
 
 
 def match_key(name: str) -> str:
