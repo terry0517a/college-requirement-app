@@ -56,8 +56,10 @@ def _institution_id(conn, cache, school_zh, school_map, source_id, source_url) -
     name_en, domain = school_map[school_zh]
     if domain in cache:
         return cache[domain]
+    # A school that was renamed is listed under both names, the present one first.
+    school_zh = next(zh for zh, (_, d) in school_map.items() if d == domain)
     row = conn.execute(
-        "select id, name_zh, control from institution where country_code = 'TW' and domain = %s", (domain,)
+        "select id, name_zh, name_en, control from institution where country_code = 'TW' and domain = %s", (domain,)
     ).fetchone()
     if row is None:
         inst_id = conn.execute(
@@ -67,9 +69,9 @@ def _institution_id(conn, cache, school_zh, school_map, source_id, source_url) -
         ).fetchone()[0]
     else:
         inst_id = row[0]
-        if row[1] != school_zh or row[2] is None:
-            conn.execute("update institution set name_zh = %s, control = coalesce(control, %s) where id = %s",
-                         (school_zh, tw_control(school_zh), inst_id))
+        if (row[1], row[2]) != (school_zh, name_en) or row[3] is None:
+            conn.execute("""update institution set name_zh = %s, name_en = %s, control = coalesce(control, %s)
+                            where id = %s""", (school_zh, name_en, tw_control(school_zh), inst_id))
     cache[domain] = inst_id
     return inst_id
 

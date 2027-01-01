@@ -52,3 +52,13 @@ def test_drops_non_http_web_urls(db):
     assert upsert_institutions(db, recs, sid, "http://x") == 3
     rows = dict(db.execute("select domain, web_url from institution").fetchall())
     assert rows == {"evil.edu.tw": None, "data.edu.tw": None, "good.edu.tw": "HTTPS://good.edu.tw/"}
+
+
+def test_a_checked_english_name_is_not_overwritten(db):
+    src = ensure_source(db, "hipo")
+    rec = {"alpha_two_code": "TW", "name": "National Tsinghua University", "domains": ["nthu.edu.tw"], "web_pages": ["http://new.nthu.edu.tw/"]}
+    upsert_institutions(db, [rec], src, "u")
+    db.execute("update institution set name_zh = '國立清華大學', name_en = 'National Tsing Hua University' where domain = 'nthu.edu.tw'")
+    upsert_institutions(db, [rec], src, "u")
+    assert db.execute("select name_en, web_url from institution where domain = 'nthu.edu.tw'").fetchone() == \
+        ("National Tsing Hua University", "http://new.nthu.edu.tw/")

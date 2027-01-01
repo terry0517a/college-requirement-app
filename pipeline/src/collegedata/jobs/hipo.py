@@ -12,7 +12,9 @@ UPSERT_SQL = """
 insert into institution (country_code, name_en, domain, web_url, source_id, source_url, fetched_at)
 values (%s, %s, %s, %s, %s, %s, now())
 on conflict (country_code, domain) do update set
-    name_en = excluded.name_en,
+    -- A school with a Chinese name is in config/tw_institutions.csv, where its English name was
+    -- checked. This list spells some of them wrong ("National Tsinghua University").
+    name_en = case when institution.name_zh is null then excluded.name_en else institution.name_en end,
     web_url = excluded.web_url,
     source_id = excluded.source_id,
     source_url = excluded.source_url,

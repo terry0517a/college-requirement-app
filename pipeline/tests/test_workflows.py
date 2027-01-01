@@ -32,3 +32,20 @@ def test_the_owner_notice_gets_the_database_and_a_token_that_can_only_write_issu
     assert "GITHUB_TOKEN: ${{ github.token }}" in text
     # No other secret is handed to it.
     assert re.findall(r"secrets\.(\w+)", text) == ["DATABASE_URL"]
+
+
+def test_every_job_can_be_run_by_hand_and_every_source_has_a_schedule():
+    from collegedata.runner import REGISTRY
+    text = (WORKFLOWS / "pipeline.yml").read_text(encoding="utf-8")
+    options = re.search(r"options:\n((?:\s+- \w+\n)+)", text).group(1)
+    assert set(re.findall(r"- (\w+)", options)) == set(REGISTRY)
+    crons = re.findall(r'- cron: "([^"]+)"', text)
+    cases = dict(re.findall(r'"([^"]+)"\) JOB=(\w+) ;;', text))
+    assert sorted(crons) == sorted(cases) and len(crons) == len(set(crons))
+    assert set(cases.values()) == set(REGISTRY) - {"tw_tidy"}   # tw_tidy follows the Taiwanese sources
+
+
+def test_names_are_tidied_after_every_source_that_adds_taiwanese_programmes():
+    text = (WORKFLOWS / "pipeline.yml").read_text(encoding="utf-8")
+    after = re.search(r"fromJSON\('(\[.*?\])'\)", text).group(1)
+    assert set(re.findall(r'"(\w+)"', after)) == {"uac", "cac_sieve", "cac_rules", "cac_star", "jctv"}

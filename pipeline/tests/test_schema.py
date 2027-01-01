@@ -7,7 +7,7 @@ USAGE_TABLES = ("rate_limit_event", "visit_day", "visit_month", "visitor_seen", 
                 "admin_login_failure", "admin_session_revoked")
 CASE_TABLES = ("case_submission", "submission_rejection_daily", "site_counter", "error_report")
 DATA_TABLES = ("source", "institution", "program", "admission_stat", "admission_requirement",
-               "cost", "strength", "field", "institution_stat", "fetch_log", "cac_fetch")
+               "cost", "strength", "field", "institution_stat", "tuition_standard", "fetch_log", "cac_fetch")
 
 def test_all_tables_exist(db):
     names = {r[0] for r in db.execute(
@@ -104,7 +104,7 @@ def test_cac_source_entry_loads(db):
 def test_web_reader_can_read_data_tables(db):
     db.execute("set local role web_reader")
     for t in ("institution", "program", "admission_stat", "admission_requirement", "cost",
-              "strength", "field", "institution_stat", "source"):
+              "strength", "field", "institution_stat", "tuition_standard", "source"):
         db.execute(f"select count(*) from {t}")
 
 @pytest.mark.parametrize("table", ["fetch_log", "cac_fetch"])

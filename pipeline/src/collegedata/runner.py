@@ -84,8 +84,10 @@ def run_job(job: Job, conn) -> FetchResult:
 def _register_jobs() -> None:
     from collegedata.jobs.cac_rules import CacRulesJob
     from collegedata.jobs.cac_sieve import CacSieveJob
+    from collegedata.jobs.cac_star import CacStarJob
     from collegedata.jobs.hipo import HipoJob
-
+    from collegedata.jobs.jctv import JctvJob
+    from collegedata.jobs.moe import MoeJob
     from collegedata.jobs.openalex import OpenAlexJob
     from collegedata.jobs.scorecard import ScorecardJob
     from collegedata.jobs.tw_tidy import TwTidyJob
@@ -97,6 +99,9 @@ def _register_jobs() -> None:
     REGISTRY["scorecard"] = lambda: ScorecardJob()
     REGISTRY["cac_sieve"] = lambda: CacSieveJob()
     REGISTRY["cac_rules"] = lambda: CacRulesJob()
+    REGISTRY["cac_star"] = lambda: CacStarJob()
+    REGISTRY["jctv"] = lambda: JctvJob()
+    REGISTRY["moe"] = lambda: MoeJob()
     REGISTRY["tw_tidy"] = lambda: TwTidyJob()
 
 

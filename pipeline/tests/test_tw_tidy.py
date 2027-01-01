@@ -270,3 +270,35 @@ def test_an_instrument_only_the_image_has_is_not_joined_with_a_similar_one(db):
     assert _tidy(db) == 0
     assert _names(db, inst) == ["音樂學系(直笛)", "音樂學系(長笛)"]
     assert _rows(db, recorder) == [("req", 2026, "tw_apply"), ("stat", 2026, "tw_apply")]
+
+
+def test_a_name_from_the_technical_universities_rules_is_not_a_misreading(db):
+    """Next year's rules are out before any result: their names are text, however alike two of them are."""
+    inst = _school(db, "國立臺灣科技大學")
+    sid = ensure_source(db, "jctv")
+    for name, year in (("設計系商業設計組", 2026), ("設計系工業設計組", 2027)):
+        db.execute("""insert into admission_requirement (program_id, year, pathway, system_code, requirement, source_id, source_url, fetched_at)
+                      values (%s, %s, 'tw_tech', 'tw_gsat', '{"code": "1"}', %s, 'u', now())""", (_prog(db, inst, name), year, sid))
+    _dist(db, db.execute("select id from program where name_zh = '設計系商業設計組'").fetchone()[0], 2026)
+    assert run_job(TwTidyJob(), db).rows_written == 0
+    assert len(_names(db, inst)) == 2
+
+
+def test_programmes_get_this_sites_english_name_and_keep_chinese_when_a_part_is_unknown(db):
+    inst = _school(db)
+    for name in ("資訊管理學系(甲組)", "向日葵聯合招生甲組"):
+        _dist(db, _prog(db, inst, name), 2026)
+    stale = _prog(db, inst, "地球科經粤系")
+    _dist(db, stale, 2026)
+    db.execute("update program set name_en = 'Department of Something' where id = %s", (stale,))
+    run_job(TwTidyJob(), db)
+    assert dict(db.execute("select name_zh, name_en from program where institution_id = %s", (inst,)).fetchall()) == {
+        "資訊管理學系(甲組)": "Department of Information Management (Group A)",
+        "向日葵聯合招生甲組": None, "地球科經粤系": None}
+    # programmes of other countries keep the name their source gives
+    us = db.execute("""insert into institution (name_en, country_code, domain, source_id, source_url, fetched_at)
+                       values ('X University', 'US', 'x.edu', %s, 'u', now()) returning id""", (ensure_source(db, "hipo"),)).fetchone()[0]
+    db.execute("""insert into program (institution_id, name_en, source_id, source_url, fetched_at)
+                  values (%s, 'Biology', %s, 'u', now())""", (us, ensure_source(db, "hipo")))
+    run_job(TwTidyJob(), db)
+    assert db.execute("select name_en from program where institution_id = %s", (us,)).fetchone()[0] == "Biology"

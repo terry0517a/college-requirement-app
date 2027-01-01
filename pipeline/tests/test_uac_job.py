@@ -100,3 +100,12 @@ def test_existing_institution_null_control_backfilled(db, httpx_mock):
     httpx_mock.add_response(url="https://www2.uac.edu.tw/115data/115_result_school_data.pdf", content=PDF)
     assert run_job(UacJob(client=httpx.Client(), years=[115]), db).status == "success"
     assert db.execute("select control from institution where domain='ntu.edu.tw'").fetchone()[0] == "public"
+
+
+def test_a_known_school_gets_its_present_name_and_checked_english_name(db):
+    from collegedata.jobs.uac import _institution_id, load_school_map
+    src = ensure_source(db, "hipo")
+    upsert_institutions(db, [{"alpha_two_code": "TW", "name": "Mackay Medical College", "domains": ["mmc.edu.tw"], "web_pages": []}], src, "u")
+    iid = _institution_id(db, {}, "馬偕醫學院", load_school_map(), src, "u")   # its former name, as older results print it
+    assert db.execute("select name_zh, name_en, control from institution where id = %s", (iid,)).fetchone() == \
+        ("馬偕醫學大學", "MacKay Medical University", "private")

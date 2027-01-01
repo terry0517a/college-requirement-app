@@ -454,6 +454,7 @@ def test_known_misreadings_inside_a_programme_name_are_repaired():
     ("地球科粤系", "地球科學系"),                                          # 114 成大
     ("育計學系", "會計學系"),                                              # 113 成大
     ("育計資訊學系", "會計資訊學系"),                                      # 113 真理
+    ("地球科經粤系", "地球科學學系"),
 ])
 def test_misreadings_seen_on_the_113_to_115_images_are_put_right(read, right):
     from collegedata.parsers.cac_sieve import repair_program_name

@@ -337,7 +337,9 @@ OCR_CONFUSIONS = {
     # look-alike characters inside a word no programme name can contain as read (113 to 115 images):
     # 士 as 土, 會 as 曾, 發 as 髮, 閒 as 間
     # 電 as 霍, 會 as 曾 (會展), 癒 as 癫, 髮 as 鬆, 學 as 粤 (113 and 114 images of nine schools)
-    "name_text": {"學土": "學士", "爵土": "爵士", "社曾": "社會", "曾計": "會計", "髮展": "發展", "開髮": "開發",
+    "name_text": {
+        "科經粤系": "科學學系",   # 113 中央大學
+        "學土": "學士", "爵土": "爵士", "社曾": "社會", "曾計": "會計", "髮展": "發展", "開髮": "開發",
                   "休間": "休閒", "休聞": "休閒", "學繫": "學系", "光霍": "光電", "曾展": "會展", "療癫": "療癒",
                   "銀鬆": "銀髮", "科粤": "科學", "學位程": "學位學程"},
     # 114 台大: the overflow star read as "-"; a lone ink blob no wider than this x its height is a star

@@ -21,3 +21,11 @@ cac:
   name: 大學甄選入學委員會
   url: https://www.cac.edu.tw/
   license: 公開資料（政府資訊）
+moe:
+  name: 教育部
+  url: https://data.gov.tw/dataset/6091
+  license: 政府資料開放授權條款－第1版
+jctv:
+  name: 技專校院招生委員會聯合會
+  url: https://www.jctv.ntut.edu.tw/
+  license: 公開資料（政府資訊）

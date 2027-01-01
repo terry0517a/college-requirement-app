@@ -8,6 +8,9 @@ on:
     - cron: "0 6 * * 4"   # scorecard, weekly Thursday
     - cron: "0 3 * * 5"   # cac_sieve, weekly Friday
     - cron: "0 3 * * 6"   # cac_rules, weekly Saturday
+    - cron: "0 3 * * 0"   # jctv, weekly Sunday
+    - cron: "0 6 * * 0"   # moe, weekly Sunday, after jctv (which may add schools)
+    - cron: "0 6 * * 1"   # cac_star, weekly Monday
   workflow_dispatch:
     inputs:
       job:
@@ -21,13 +24,16 @@ on:
           - scorecard
           - cac_sieve
           - cac_rules
+          - cac_star
+          - jctv
+          - moe
           - tw_tidy
       max_schools:
-        description: "cac jobs only: schools per run (default 10)"
+        description: "cac jobs only: schools per run (default 10; cac_star 80)"
         type: string
         required: false
       time_budget_minutes:
-        description: "cac jobs only: minutes before the run stops starting new schools (default 75, max 90)"
+        description: "cac jobs only: minutes before the run stops starting new schools (default 75, max 90; cac_star 60)"
         type: string
         required: false
       dry_run:
@@ -65,6 +71,9 @@ jobs:
               "0 6 * * 4") JOB=scorecard ;;
               "0 3 * * 5") JOB=cac_sieve ;;
               "0 3 * * 6") JOB=cac_rules ;;
+              "0 3 * * 0") JOB=jctv ;;
+              "0 6 * * 0") JOB=moe ;;
+              "0 6 * * 1") JOB=cac_star ;;
               *) echo "Unknown schedule: $SCHEDULE" >&2; exit 1 ;;
             esac
           fi
@@ -89,11 +98,11 @@ jobs:
           CAC_TIME_BUDGET_MINUTES: ${{ github.event.inputs.time_budget_minutes }}
           TW_TIDY_DRY_RUN: ${{ github.event.inputs.dry_run }}
         run: uv run collegedata run "$JOB"
-      # The three Taiwanese sources spell one programme in several ways, and a name read off an image
+      # The Taiwanese admission sources spell one programme in several ways, and a name read off an image
       # can be one character wrong. Join what they wrote into one row per programme (also after a
       # failed run, which keeps the schools it finished).
       - name: Tidy programme names
-        if: ${{ !cancelled() && steps.run.conclusion != 'skipped' && contains(fromJSON('["uac", "cac_sieve", "cac_rules"]'), steps.job.outputs.job) }}
+        if: ${{ !cancelled() && steps.run.conclusion != 'skipped' && contains(fromJSON('["uac", "cac_sieve", "cac_rules", "cac_star", "jctv"]'), steps.job.outputs.job) }}
         working-directory: pipeline
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}

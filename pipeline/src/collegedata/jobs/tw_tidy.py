@@ -1,7 +1,6 @@
 """One row per Taiwanese programme.
 
-Three sources name a programme: the rules page and the placement results are text, the screening
-image is read by OCR. They spell one programme in several ways, and a misread name once became a
+Several sources name a programme: all are text except the screening image, which is read by OCR. They spell one programme in several ways, and a misread name once became a
 programme of its own, so a programme's years ended up on two or more pages. This job joins them:
 
 1. names with the same key (tw_names.match_key) are one programme;
@@ -9,6 +8,8 @@ programme of its own, so a programme's years ended up on two or more pages. This
 3. a name only ever read off an image that is one character away from a name a text source vouches
    for is that programme (tw_names.resolve_misread);
 4. a programme with nothing stored and no case pointing at it is removed.
+
+Then every programme gets its English name (tw_names_en).
 
 Two programmes are never joined when both hold a result of the same year, unless both rows carry
 the same CAC code (the same table row, read twice). Every change is logged. With TW_TIDY_DRY_RUN
@@ -26,6 +27,7 @@ from collegedata.fields import classify_tw_program
 from collegedata.jobs.cac_common import combine_requirements
 from collegedata.parsers.cac_sieve import repair_program_name
 from collegedata.tw_names import Vocabulary, match_key, resolve_misread
+from collegedata.tw_names_en import english_name
 
 APPLY = "tw_apply"
 SPELLING = "same programme, spelled differently"
@@ -37,7 +39,8 @@ PROGRAMMES_SQL = """
 select p.id, p.institution_id, p.name_zh,
        coalesce((select max(q.year) from admission_requirement q
                  where q.program_id = p.id and q.requirement->'sources' ? 'rules_page'), 0),
-       exists (select 1 from admission_stat a where a.program_id = p.id and a.pathway <> %s)
+       exists (select 1 from admission_stat a where a.program_id = p.id and a.pathway <> %(apply)s)
+         or exists (select 1 from admission_requirement q where q.program_id = p.id and q.pathway <> %(apply)s)
 from program p join institution i on i.id = p.institution_id
 where i.country_code = 'TW' and p.name_zh is not null
 order by p.id
@@ -50,7 +53,7 @@ class Programme:
     school: int
     name: str
     rules_year: int   # newest year a rules page describes it, 0 when none does
-    placed: bool      # has a placement result (UAC)
+    placed: bool      # named by another text source: placement (UAC), 繁星推薦, 四技申請入學
 
     @property
     def vouched(self) -> bool:
@@ -60,6 +63,19 @@ class Programme:
 
 def _dry_run_from_env() -> bool:
     return (os.environ.get("TW_TIDY_DRY_RUN") or "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def translate_names(conn) -> int:
+    """Give every Taiwanese programme this site's English name, or none when a part of it is unknown."""
+    rows = conn.execute(
+        "select p.id, p.name_zh, p.name_en from program p join institution i on i.id = p.institution_id "
+        "where i.country_code = 'TW' and p.name_zh is not null").fetchall()
+    changes = [(en, pid) for pid, zh, old in rows if (en := english_name(zh)) != old]
+    if changes:
+        conn.execute("update program p set name_en = n.en from unnest(%s::text[], %s::bigint[]) as n(en, id) where p.id = n.id",
+                     ([en for en, _ in changes], [pid for _, pid in changes]))
+    log.warning("tw_tidy: %d English names written", len(changes))
+    return len(changes)
 
 
 class TwTidyJob:
@@ -75,6 +91,7 @@ class TwTidyJob:
         changed = 0
         with conn.transaction():
             changed = _Tidy(conn).run()
+            translate_names(conn)
             if dry:
                 log.warning("tw_tidy: dry run, nothing was changed")
                 raise psycopg.Rollback()
@@ -85,7 +102,7 @@ class _Tidy:
     def __init__(self, conn):
         self.conn = conn
         self.schools = dict(conn.execute("select id, name_zh from institution where country_code = 'TW'").fetchall())
-        self.programmes = [Programme(*r) for r in conn.execute(PROGRAMMES_SQL, (APPLY,)).fetchall()]
+        self.programmes = [Programme(*r) for r in conn.execute(PROGRAMMES_SQL, {"apply": APPLY}).fetchall()]
         ids = [p.id for p in self.programmes]
         # (year, pathway) -> CAC code of the requirement, and (year, pathway) of the results
         self.codes: dict[int, dict[tuple[int, str], str | None]] = defaultdict(dict)
