@@ -119,6 +119,11 @@ test('subjects are listed in the exam\'s own order', () => {
   expect(inSubjectOrder([['自然', 1], ['其他', 2], ['數學A', 3], ['國文', 4]]).map(([s]) => s)).toEqual(['國文', '數學A', '自然', '其他'])
 })
 
+test('the minimum of several subjects is a sum, also when it is 15 or less', () => {
+  expect(isPointScore({ label: '(國文+英文)15', subjects: ['國文', '英文'], min_score: 15 })).toBe(true)
+  expect(isPointScore({ label: '國文15', subjects: ['國文'], min_score: 15 })).toBe(false)
+})
+
 test('skills tests of art and PE departments', () => {
   const en = twTerms('en')
   expect(skillTests({ label: '(素描+國文)80', subjects: [], min_score: 80 })).toEqual(['素描', '國文'])

@@ -113,6 +113,9 @@ function ProgramView({ detail, locale, dict }: { detail: ProgramDetail; locale: 
       <SiblingHint siblings={detail.siblings} block={block} dict={dict} locale={locale} />
     </>
   )
+  // Why there is no screening result: the official tables list the programme without one, or not at all.
+  const listedIn = detail.twApply.filter((a) => a.requirement.sources?.sieve_image).map((a) => formatEntryYear(a.year, locale))
+  const noSieve = listedIn.length > 0 ? t.sieveNone.replace('{years}', listedIn.join(listSep(locale))) : t.sieveNoName
   const h2 = 'section-title'
 
   return (
@@ -216,7 +219,10 @@ function ProgramView({ detail, locale, dict }: { detail: ProgramDetail; locale: 
                     <SourceLine rows={detail.twSieve} dict={dict} locale={locale} />
                   </>
                 ) : (
-                  empty('sieve')
+                  <>
+                    {empty('sieve')}
+                    {detail.twApply.length > 0 && <p className="text-sm text-subtle">{noSieve}</p>}
+                  </>
                 )}
               </section>
 

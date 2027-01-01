@@ -51,6 +51,7 @@ type Row = {
   program_count: number
   matched: Matched[] | null
   program_source: Source | null
+  place_source: Source | null
   t_year: number | null
   t_local: number | null
   t_oos: number | null
@@ -203,6 +204,8 @@ async function run(p: ExploreParams, locale: Locale, k: Keyword | null): Promise
              t.year as t_year, t.local as t_local, t.oos as t_oos, t.currency as t_currency,
              t.source_name as t_source_name, t.source_url as t_source_url, t.fetched_at as t_fetched_at,
              st.student_size,
+             (select json_build_object('name', ls.name, 'url', i.place_source_url, 'fetchedAt', i.place_fetched_at)
+              from source ls where ls.id = i.place_source_id and i.city is not null) as place_source,
              s.name as source_name, i.source_url, i.fetched_at
       ${joins} ${joinHits}
       where ${where}
@@ -258,6 +261,7 @@ function cardSources(r: Row): Source[] {
     : r.program_source
       ? [r.program_source]
       : []
+  if (r.place_source) list.push(r.place_source)
   const byName = new Map<string, Source>()
   for (const x of list) if (!byName.has(x.name)) byName.set(x.name, { ...x, fetchedAt: iso(x.fetchedAt) })
   return [...byName.values()]

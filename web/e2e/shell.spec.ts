@@ -66,6 +66,7 @@ test('skip link is the first stop and moves focus to the content', async ({ page
 
 test('keyboard focus is visible on selects, text boxes and textareas', async ({ page }) => {
   await page.goto('/zh')
+  await expect(page.locator('header select').first()).toBeEnabled() // it waits for the scripts
   const outline = () =>
     page.evaluate(() => {
       const s = getComputedStyle(document.activeElement!)

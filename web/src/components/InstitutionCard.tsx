@@ -3,6 +3,7 @@ import type { Locale } from '@/i18n/config'
 import type { Dictionary } from '@/i18n/dictionaries'
 import { formatDate, formatMoney } from '@/lib/format'
 import { displayName } from '@/lib/names'
+import { placeName } from '@/lib/places'
 import type { ExploreItem } from '@/lib/queries/explore'
 import FitSummary from './FitSummary'
 import SourceNote from './SourceNote'
@@ -51,7 +52,7 @@ export default function InstitutionCard({
       (x) => x.name === tu.source.name && formatDate(x.fetchedAt, locale) === formatDate(tu.fetchedAt, locale),
     )
   const matched = item.matchedPrograms
-  const place = item.country === 'US' ? [item.city, item.region].filter(Boolean).join(', ') : ''
+  const place = placeName(item, locale)
   return (
     <li className="flex flex-col border-t border-line py-5">
       <p className="kicker mb-1.5">

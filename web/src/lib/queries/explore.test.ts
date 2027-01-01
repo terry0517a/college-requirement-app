@@ -55,3 +55,11 @@ test('items carry source and fetch time; no programs matched without q/field', a
     },
   ])
 })
+
+test('a Taiwanese school shows its city with the source of the city', async () => {
+  const { items } = await searchInstitutions({ ...base, region: 'tw' }, 'zh')
+  const ntu = items.find((i) => i.id === 1)!
+  expect(ntu.city).toBe('臺北市')
+  expect(ntu.sources.map((s) => s.url)).toContain('https://data.gov.tw/dataset/6091')
+  for (const i of items) if (i.city === null) expect(i.sources.map((s) => s.url)).not.toContain('https://data.gov.tw/dataset/6091')
+})

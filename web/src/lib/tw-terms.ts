@@ -164,6 +164,7 @@ export function starItem(item: string, locale: Locale): string {
 /** True when a step's minimum is not a GSAT level (0 to 15) but a sum or a skills-test score. */
 export function isPointScore(s: Step): boolean {
   if (Object.keys(SKILLS).some((k) => s.label.includes(k) || s.subjects.includes(k))) return true
+  if (s.subjects.length > 1) return true
   if (s.min_score === null) return false
   const n = Number(s.min_score)
   return !(Number.isInteger(n) && n >= 0 && n <= 15)

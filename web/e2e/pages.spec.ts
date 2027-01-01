@@ -28,6 +28,12 @@ test('program 201 has all three blocks as no-data', async ({ page }) => {
   await page.goto('/zh/programs/201')
   for (const id of ['apply', 'sieve', 'distribution'])
     await expect(page.locator(`#${id}`)).toContainText('資料不足')
+  await expect(page.locator('#sieve')).not.toContainText('沒有這個名稱')
+})
+
+test('program 103 has standards but no screening result, and says why', async ({ page }) => {
+  await page.goto('/zh/programs/103')
+  await expect(page.locator('#sieve')).toContainText('官方公布的往年篩選結果裡沒有這個名稱')
 })
 
 for (const path of ['/zh/schools/3', '/zh/schools/abc', '/zh/programs/0']) {
