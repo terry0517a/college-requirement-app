@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import postgres from 'postgres'
+import { usePhoneFont } from './phone-font'
 
 // A large Taiwanese school, built on a seed school that nothing else looks at (so the number of
 // schools in the explore tests does not change). Runs in one worker: the rows are shared.
@@ -80,6 +81,7 @@ for (const locale of ['zh', 'en']) {
       await page.setViewportSize({ width, height: 800 })
       await page.goto(`/${locale}/schools/${SCHOOL}`)
       expect(await cutOff(page, '#admissions')).toEqual([])
+      await usePhoneFont(page)
       const row = page.locator('#admissions tbody tr', { hasText: '資源工程學系' })
       const [name, field, ...marks] = await Promise.all(
         [row.locator('th'), ...(await row.locator('td').all())].map(async (c) => (await c.boundingBox())!),

@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
+import { usePhoneFont } from './phone-font'
 
 test('add two programs, see the tray, compare in two columns', async ({ page }) => {
   await page.goto('/zh/programs/101')
@@ -185,7 +186,8 @@ for (const locale of ['zh', 'en']) {
       expect(w.table).toBeLessThanOrEqual(w.frame + 0.5)
       expect(Math.max(...w.columns)).toBeLessThanOrEqual(w.right)
       expect(w.spills).toBe(0)
-      expect(w.split).toEqual([])
+      await usePhoneFont(page)
+      expect((await widths(page)).split).toEqual([])
     })
   }
 }
