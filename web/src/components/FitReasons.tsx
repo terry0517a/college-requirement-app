@@ -23,6 +23,11 @@ function subjectSum(subjects: string, labels: Labels, locale: Locale): string {
   return fill(labels.reasons.sum, { subjects: names.join(locale === 'zh' ? '＋' : ' + ') })
 }
 
+/** Names of official review items ("J,G") in the page's language. */
+export function reviewNames(codes: readonly string[], names: Labels['reviewNames'], locale: Locale): string {
+  return codes.map((c) => names[c as keyof Labels['reviewNames']] ?? c).join(listSep(locale))
+}
+
 /** "國文 15, 英文 14" (built in compute.ts) in the page's language. */
 function levelList(raw: string, labels: Labels, locale: Locale): string {
   return raw
@@ -46,6 +51,7 @@ export function reasonText(r: Reason, labels: Labels, locale: Locale = 'zh'): st
   }
   if (params.subject !== undefined) params.subject = subjectName(params.subject, labels)
   if (params.years !== undefined) params.years = params.years.split(',').join(listSep(locale))
+  if (params.codes !== undefined) params.items = reviewNames(params.codes.split(','), labels.reviewNames, locale)
   if (r.key === 'convertedFromGsat') params.gsat = levelList(params.gsat, labels, locale)
   if (r.key === 'sieveMargin') {
     const margin = Number(r.params.margin)

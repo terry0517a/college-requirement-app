@@ -99,12 +99,12 @@ test('language switch keeps the hash', async ({ page }) => {
 test('home head: description, canonical, alternates, preview image, icons, structured data', async ({ page, request }) => {
   await page.goto('/zh')
   const attr = (sel: string, name: string) => page.locator(sel).getAttribute(name)
-  await expect(page).toHaveTitle('台灣・美國大學錄取標準查詢 | 大學資訊整合')
+  await expect(page).toHaveTitle('台灣・美國大學錄取標準查詢 | University Finder')
   expect((await attr('meta[name="description"]', 'content'))!.length).toBeGreaterThan(20)
   expect(await attr('link[rel="canonical"]', 'href')).toMatch(/\/zh$/)
   expect(await attr('link[hreflang="x-default"]', 'href')).toMatch(/\/zh$/)
   expect(await attr('link[hreflang="en"]', 'href')).toMatch(/\/en$/)
-  expect(await attr('meta[property="og:site_name"]', 'content')).toBe('大學資訊整合')
+  expect(await attr('meta[property="og:site_name"]', 'content')).toBe('University Finder')
   expect(await attr('meta[property="og:locale"]', 'content')).toBe('zh_TW')
   expect(await attr('meta[name="twitter:card"]', 'content')).toBe('summary_large_image')
   expect(await attr('meta[name="theme-color"]', 'content')).toBe('#faf8f2')
@@ -117,14 +117,14 @@ test('home head: description, canonical, alternates, preview image, icons, struc
   const apple = await request.get((await attr('link[rel="apple-touch-icon"]', 'href'))!)
   expect(apple.status()).toBe(200)
   const manifest = await (await request.get((await attr('link[rel="manifest"]', 'href'))!)).json()
-  expect(manifest).toMatchObject({ name: '大學資訊整合', background_color: '#faf8f2', theme_color: '#faf8f2' })
+  expect(manifest).toMatchObject({ name: 'University Finder', background_color: '#faf8f2', theme_color: '#faf8f2' })
   for (const icon of manifest.icons) {
     const body = await (await request.get(icon.src)).body()
     expect(`${body.readUInt32BE(16)}x${body.readUInt32BE(20)}`, icon.src).toBe(icon.sizes)
   }
 
   const ld = JSON.parse((await page.locator('script[type="application/ld+json"]').textContent())!)
-  expect(ld).toMatchObject({ '@type': 'WebSite', name: '大學資訊整合', potentialAction: { '@type': 'SearchAction' } })
+  expect(ld).toMatchObject({ '@type': 'WebSite', name: 'University Finder', potentialAction: { '@type': 'SearchAction' } })
   expect(ld.potentialAction.target.urlTemplate).toMatch(/\/zh\/explore\?q=\{search_term_string\}$/)
 })
 
@@ -171,7 +171,7 @@ test.describe('404 page', () => {
     const res = await page.goto('/zh/schools/99999999')
     expect(res?.status()).toBe(404)
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('找不到頁面')
-    await expect(page).toHaveTitle('找不到頁面 | 大學資訊整合')
+    await expect(page).toHaveTitle('找不到頁面 | University Finder')
     await expect(page.locator('main')).not.toContainText('Page not found')
   })
 })

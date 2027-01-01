@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 
-const SITE = { zh: '大學資訊整合', en: 'University Finder' } as const
+const SITE = { zh: 'University Finder', en: 'University Finder' } as const
 
 // path asked for, address the page claims (without the origin), title without the site name
 const PAGES: { path: string; canonical: string; title: string; index: boolean }[] = [

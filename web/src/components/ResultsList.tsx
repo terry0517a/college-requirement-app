@@ -10,7 +10,8 @@ import { buildRows, groupRows, matchesText, sortRows, type ResultRow, type SortK
 import { SPECIAL_KINDS, latestSieveYear, type SpecialKind } from '@/lib/fit/special'
 import type { FitData } from '@/lib/fit/types'
 import { PAGE, TABS, cameBack, initialView, readView, writeView, type GroupKey, type TabTier, type ViewState } from '@/lib/fit/view-state'
-import FitReasons from './FitReasons'
+import { experienceCodes } from '@/lib/fit/review'
+import FitReasons, { reviewNames } from './FitReasons'
 import { FitTags, TierBadge } from './FitTier'
 
 export type Region = 'all' | 'tw' | 'us'
@@ -54,7 +55,19 @@ export default function ResultsList({
   const q = useDeferredValue(view.q)
   const field = fields.some((f) => f.code === view.field) ? view.field : ''
   const all = useMemo(() => buildRows(profile, data, field || null), [profile, data, field])
-  const rows = useMemo(() => sortRows(all.filter((r) => matchesText(r, q)), view.sort, locale), [all, q, view.sort, locale])
+  // What the student entered, in official review items. Only Taiwanese rules name them.
+  const codes = useMemo(() => experienceCodes(profile), [profile])
+  const canMatch = region !== 'us' && codes.length > 0
+  const onlyMatched = canMatch && view.experience
+  const sort: SortKey = view.sort === 'review' && !canMatch ? 'closest' : view.sort
+  const found = useMemo(() => all.filter((r) => matchesText(r, q)), [all, q])
+  const matched = useMemo(() => found.filter((r) => r.review !== null), [found])
+  // The rest of them have no tier: they are in the groups under the tabs.
+  const tiered = useMemo(() => {
+    const { tiers } = groupRows(matched, view.qualifies)
+    return tiers.reach.length + tiers.match.length + tiers.safety.length
+  }, [matched, view.qualifies])
+  const rows = useMemo(() => sortRows(onlyMatched ? matched : found, sort, locale), [onlyMatched, matched, found, sort, locale])
   const groups = useMemo(() => groupRows(rows, view.qualifies), [rows, view.qualifies])
   const latestYear = useMemo(() => data.map(latestSieveYear).find((y) => y !== null) ?? null, [data])
   // Before a tier is chosen: the first one with something in it, whatever is typed in the filter.
@@ -71,7 +84,7 @@ export default function ResultsList({
   const tier: TabTier = view.tier ?? firstTier
   const current = groups.tiers[tier]
   const notes = region === 'us' ? fit.tierNoteUs : region === 'tw' ? fit.tierNote : fit.tierNoteAll
-  const filtered = view.q.trim() !== '' || field !== ''
+  const filtered = view.q.trim() !== '' || field !== '' || onlyMatched
   const count = (n: number) => t.count.replace('{n}', n.toLocaleString('en-US'))
   const list = (key: GroupKey, items: ResultRow[], plain = false) => (
     <CardList
@@ -136,12 +149,39 @@ export default function ResultsList({
         </label>
         <label className="block min-w-0 text-sm sm:col-span-2 md:col-span-1">
           <span className="text-subtle">{t.sort}</span>
-          <select className={input} value={view.sort} onChange={(e) => refilter({ sort: e.target.value as SortKey })}>
+          <select className={input} value={sort} onChange={(e) => refilter({ sort: e.target.value as SortKey })}>
             <option value="closest">{t.sortClosest}</option>
             <option value="school">{t.sortSchool}</option>
+            {canMatch && <option value="review">{t.sortReview}</option>}
           </select>
         </label>
       </div>
+
+      {region !== 'us' && (
+        <section aria-labelledby="experience-title" className="space-y-2 rounded-lg bg-tint px-4 py-3 text-sm">
+          <h2 id="experience-title" className="font-semibold">{t.expTitle}</h2>
+          {canMatch ? (
+            <>
+              <p>
+                {t.expCount
+                  .replace('{items}', reviewNames(codes, fit.reviewNames, locale))
+                  .replace('{n}', matched.length.toLocaleString('en-US'))
+                  .replace('{m}', tiered.toLocaleString('en-US'))}
+              </p>
+              <label className="flex min-h-11 items-center gap-2 font-medium sm:min-h-0">
+                <input type="checkbox" className="shrink-0" checked={view.experience} onChange={(e) => refilter({ experience: e.target.checked })} />
+                {t.expOnly}
+              </label>
+              <p className="text-subtle">{t.expNote}</p>
+            </>
+          ) : (
+            <p>
+              {profile.projects.length + profile.experiences.length > 0 ? t.expNoCode : t.expNone}{' '}
+              <Link href={`/${locale}/profile`} className="underline">{t.editProfile}</Link>
+            </p>
+          )}
+        </section>
+      )}
 
       <div>
         <div role="group" aria-label={t.tiersLabel} className="sticky top-0 z-10 -mx-4 grid grid-cols-3 border-b border-line bg-page px-4 pt-2 md:mx-0 md:px-0">
@@ -164,7 +204,7 @@ export default function ResultsList({
           {list(tier, current)}
         </section>
         {filtered && (
-          <button type="button" className="btn-ghost mt-3 px-3 py-1.5 text-sm" onClick={() => refilter({ q: initialView().q, field: '' })}>
+          <button type="button" className="btn-ghost mt-3 px-3 py-1.5 text-sm" onClick={() => refilter({ q: initialView().q, field: '', experience: false })}>
             {t.clearFilters}
           </button>
         )}
@@ -248,7 +288,8 @@ function Card({ row, plain, locale, fit }: { row: ResultRow; plain: boolean; loc
   const shown = result.reasons[0]?.source ? result.reasons[0] : (result.reasons.find((r) => r.source) ?? result.reasons[0])
   // Converted scores always show the original score (convertedFrom* carries the raw levels / ACT).
   const converted = result.approximate ? result.reasons.find((r) => r.key === 'convertedFromGsat' || r.key === 'convertedFromAct') : undefined
-  const reasons = shown && converted && converted !== shown ? [shown, converted] : shown ? [shown] : []
+  const review = result.reasons.find((r) => r.key === 'reviewItems' || r.key === 'reviewItemsNoPct')
+  const reasons = [...new Set([shown, converted, review])].filter((r) => r !== undefined)
   const school = displayName(locale, inst.nameZh, inst.nameEn)
   const wholeSchool = program.code === 'all' && inst.country === 'US'
   return (

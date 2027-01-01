@@ -14,6 +14,8 @@ export type ViewState = {
   q: string
   field: string
   sort: SortKey
+  /** Only programmes that name what the student entered among the documents they review. */
+  experience: boolean
   qualifies: SpecialKind[]
   /** How many cards each group shows; PAGE when absent. */
   shown: Partial<Record<GroupKey, number>>
@@ -26,7 +28,7 @@ export const TABS: TabTier[] = ['reach', 'match', 'safety']
 const GROUPS: GroupKey[] = [...TABS, 'insufficient', 'special', 'old']
 
 export const initialView = (): ViewState => ({
-  tier: null, q: '', field: '', sort: 'closest', qualifies: [], shown: {}, open: [], y: null,
+  tier: null, q: '', field: '', sort: 'closest', experience: false, qualifies: [], shown: {}, open: [], y: null,
 })
 
 export function parseView(raw: string | null): ViewState {
@@ -44,7 +46,8 @@ export function parseView(raw: string | null): ViewState {
   if (TABS.includes(o.tier as TabTier)) v.tier = o.tier as TabTier
   if (typeof o.q === 'string') v.q = o.q
   if (typeof o.field === 'string') v.field = o.field
-  if (o.sort === 'school') v.sort = 'school'
+  if (o.sort === 'school' || o.sort === 'review') v.sort = o.sort
+  v.experience = o.experience === true
   v.qualifies = only(o.qualifies, SPECIAL_KINDS)
   v.open = only(o.open, GROUPS)
   const shown = typeof o.shown === 'object' && o.shown !== null ? (o.shown as Record<string, unknown>) : {}

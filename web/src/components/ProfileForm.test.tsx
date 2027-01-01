@@ -11,7 +11,7 @@ const fields = [
   { code: 'cs', name: '資訊' },
   { code: 'bio', name: '生命科學' },
 ]
-const ui = () => <ProfileForm locale="zh" fields={fields} t={zh.profile} subjects={zh.fit.subjects} />
+const ui = () => <ProfileForm locale="zh" fields={fields} t={zh.profile} subjects={zh.fit.subjects} reviewItems={zh.fit.reviewNames} />
 
 afterEach(() => {
   cleanup()
@@ -161,7 +161,7 @@ test('says so when the browser refuses to store the profile', () => {
 })
 
 test('English labels name the subjects in English with the Chinese in brackets', () => {
-  render(<ProfileForm locale="en" fields={fields} t={en.profile} subjects={en.fit.subjects} />)
+  render(<ProfileForm locale="en" fields={fields} t={en.profile} subjects={en.fit.subjects} reviewItems={en.fit.reviewNames} />)
   expect(screen.getByLabelText('Math A (數學A)')).toBeTruthy()
   expect(screen.getByLabelText('Science (自然)')).toBeTruthy()
 })
@@ -170,7 +170,17 @@ test('every section says what it is used for', () => {
   render(ui())
   const t = zh.profile
   for (const hint of [t.gradesHintTw, t.fieldsHint, t.budgetHint, t.residenceHint]) expect(screen.getByText(hint, { exact: false })).toBeTruthy()
-  expect(screen.getAllByText(t.projectsHint)).toHaveLength(2)
+  for (const hint of [t.projectsHint, t.experiencesHint]) expect(screen.getByText(hint)).toBeTruthy()
   fireEvent.change(screen.getByLabelText(/^成績制度/), { target: { value: 'us' } })
   expect(screen.getByText(t.gradesHintUs, { exact: false })).toBeTruthy()
+})
+
+test('each entry says which official review item it belongs to', async () => {
+  render(<ProfileForm locale="zh" fields={[]} t={zh.profile} subjects={zh.fit.subjects} reviewItems={zh.fit.reviewNames} />)
+  fireEvent.click(await screen.findByRole('button', { name: zh.profile.addProject }))
+  expect(screen.getByText('對應官方審查項目：競賽表現')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: zh.profile.addExperience }))
+  expect(screen.getByText('對應官方審查項目：社團活動經驗')).toBeTruthy()
+  fireEvent.change(screen.getAllByRole('combobox', { name: /類型/ }).at(-1)!, { target: { value: 'internship' } })
+  expect(screen.getByText(zh.profile.officialItemNone)).toBeTruthy()
 })

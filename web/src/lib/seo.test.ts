@@ -5,7 +5,7 @@ import { SITE_URL } from './site-url'
 const base = { locale: 'zh', path: '/schools/1', title: '國立臺灣大學', description: '台大的錄取標準' } as const
 
 test('title carries the site name, whatever segment it is used in', () => {
-  expect(pageMetadata(base).title).toEqual({ absolute: '國立臺灣大學 | 大學資訊整合' })
+  expect(pageMetadata(base).title).toEqual({ absolute: '國立臺灣大學 | University Finder' })
   expect(pageMetadata({ ...base, locale: 'en', title: 'NTU' }).title).toEqual({ absolute: 'NTU | University Finder' })
 })
 
@@ -63,9 +63,9 @@ test('path null (the 404 page): no address is claimed', () => {
 
 test('site defaults have a description and an image but no canonical that children would inherit', () => {
   const m = siteMetadata('zh')
-  expect(m.title).toEqual({ default: '大學資訊整合', template: '%s | 大學資訊整合' })
+  expect(m.title).toEqual({ default: 'University Finder', template: '%s | University Finder' })
   expect(m.description).toBeTruthy()
-  expect(m.openGraph).toMatchObject({ siteName: '大學資訊整合', locale: 'zh_TW', type: 'website' })
+  expect(m.openGraph).toMatchObject({ siteName: 'University Finder', locale: 'zh_TW', type: 'website' })
   expect(m.openGraph).toHaveProperty('images')
   // Left out so that a page which only sets `title` gets its own og:title.
   expect(m.openGraph).not.toHaveProperty('title')

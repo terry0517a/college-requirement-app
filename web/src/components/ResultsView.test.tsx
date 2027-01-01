@@ -126,3 +126,36 @@ test('unsaved profile changes are announced', async () => {
   await mount()
   expect(await screen.findByText(zh.results.draft, { exact: false })).toBeTruthy()
 })
+
+test('a competition is matched with the programmes that ask for it: filter, order and reason, no change of tier', async () => {
+  const review = (codes: string, pct: number | null) => ({ review: { year: 2027, codes, pct, source } })
+  const some: FitData = {
+    institutions: [inst(1, '國立臺灣大學')],
+    programs: [prog(1, '無代碼系', 12), prog(2, '要競賽系', 12), prog(3, '不要競賽系', 12), prog(4, '最重審查系', 11)],
+  }
+  Object.assign(some.programs[1].tw!, review('AFJN', 30))
+  Object.assign(some.programs[2].tw!, review('AFN', 90))
+  Object.assign(some.programs[3].tw!, review('AJ', 50))
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(some))))
+  const save = (projects: object[]) =>
+    window.localStorage.setItem('profile:v1', JSON.stringify({ version: 1, grades: gsat({ 英文: 13 }), fields: [], projects }))
+
+  save([])
+  const before = await mount()
+  expect(await screen.findByText(/就能看到哪些台灣校系指定要看/)).toBeTruthy()
+  expect(screen.queryByRole('checkbox', { name: zh.results.expOnly })).toBeNull()
+  const counts = (await tab('適中')).textContent
+  before.unmount()
+
+  save([{ type: 'competition', name: 'Wharton Global High School Investment Competition', summary: '', year: 2026 }])
+  await mount()
+  expect((await tab('適中')).textContent).toBe(counts)
+  expect(screen.getByText(/競賽表現。目前清單裡有 2 個台灣校系在第二階段指定要看，其中 2 個可以/)).toBeTruthy()
+  fireEvent.change(screen.getByRole('combobox', { name: zh.results.sort }), { target: { value: 'review' } })
+  expect(names('適中')).toEqual(['最重審查系', '要競賽系', '無代碼系', '不要競賽系'])
+  fireEvent.click(screen.getByRole('checkbox', { name: zh.results.expOnly }))
+  expect(names('適中')).toEqual(['最重審查系', '要競賽系'])
+  expect(screen.getByText('第二階段指定要看競賽表現（你有填）；審查資料占甄選總成績 50%')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: zh.results.clearFilters }))
+  expect(names('適中')).toHaveLength(4)
+})

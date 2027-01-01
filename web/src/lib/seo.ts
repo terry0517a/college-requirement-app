@@ -10,7 +10,7 @@
  *     return pageMetadata({
  *       locale,
  *       path: `/schools/${id}`,        // no locale prefix, no query string; '' is the home page
- *       title: '國立臺灣大學',            // WITHOUT the site name: the helper adds " | 大學資訊整合"
+ *       title: '國立臺灣大學',            // WITHOUT the site name: the helper adds " | University Finder"
  *       description: '…',               // one or two sentences in the page's language, about this page
  *       index: false,                   // only for personal or endless pages: compare, profile, results
  *     })

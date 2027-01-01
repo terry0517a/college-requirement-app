@@ -118,7 +118,7 @@ test('submit a case without logging in → success screen with a manage link →
     expect(res?.headers()['referrer-policy']).toBe('no-referrer')
     await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/)
     // The address holds the secret that can delete the case: the head must not repeat it.
-    await expect(page).toHaveTitle('管理我的案例 | 大學資訊整合')
+    await expect(page).toHaveTitle('管理我的案例 | University Finder')
     await expect(page.locator('link[rel="canonical"], link[rel="alternate"][hreflang], meta[property="og:url"]')).toHaveCount(0)
     expect(await page.locator('head').innerHTML()).not.toContain(new URL(page.url()).pathname.split('/').pop()!)
     await expect(page.locator('main')).toContainText('國立臺灣大學')

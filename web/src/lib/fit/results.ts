@@ -2,6 +2,7 @@ import type { Locale } from '@/i18n/config'
 import type { Profile } from '@/lib/profile/schema'
 import { displayName } from '@/lib/names'
 import { computeFit } from './compute'
+import { reviewMatch, type ReviewMatch } from './review'
 import { latestSieveYear, oldYearOf, specialOf, type Special, type SpecialKind } from './special'
 import type { FitData, FitInstitution, FitProgram, FitResult, Tier } from './types'
 
@@ -12,9 +13,11 @@ export type ResultRow = {
   special: Special | null
   /** Year of the newest data when it is older than the newest screening year on the site. */
   oldYear: number | null
+  /** What the student entered that the programme names among the documents it reviews. */
+  review: ReviewMatch | null
 }
 export type ResultGroups = { tiers: Record<Tier, ResultRow[]>; special: ResultRow[]; old: ResultRow[] }
-export type SortKey = 'closest' | 'school'
+export type SortKey = 'closest' | 'school' | 'review'
 
 /**
  * Programs in scope with their fit. The scope is one chosen field, else the interest fields, else
@@ -40,6 +43,7 @@ export function buildRows(profile: Profile, data: FitData[], field: string | nul
         fit: computeFit(profile, program, inst),
         special: inst.country === 'TW' ? specialOf(program.nameZh) : null,
         oldYear: oldYearOf(program, latest),
+        review: reviewMatch(profile, program),
       })
     }
   }
@@ -68,7 +72,10 @@ export function matchesText(row: ResultRow, q: string): boolean {
   return words.every((w) => text.includes(w))
 }
 
-/** 'closest': nearest to the cut-off first, then budget/strength, then school. Returns a new array. */
+/**
+ * 'closest': nearest to the cut-off first, then budget/strength, then school. 'review': programmes that
+ * name what the student entered first, the heaviest document review on top. Returns a new array.
+ */
 export function sortRows(rows: ResultRow[], sort: SortKey, locale: Locale): ResultRow[] {
   const collator = new Intl.Collator(locale === 'zh' ? 'zh-TW' : 'en')
   const school = new Map<number, string>()
@@ -78,7 +85,9 @@ export function sortRows(rows: ResultRow[], sort: SortKey, locale: Locale): Resu
   const unknown = (r: ResultRow) => (r.fit.tier === 'insufficient' ? 1 : 0)
   const byDistance = (a: ResultRow, b: ResultRow) =>
     unknown(a) - unknown(b) || a.fit.closeness - b.fit.closeness || b.fit.bonus - a.fit.bonus
+  const share = (r: ResultRow) => (r.review ? (r.review.pct ?? 0) : -1)
   return [...rows].sort((a, b) =>
+    (sort === 'review' ? share(b) - share(a) : 0) ||
     (sort === 'school' ? bySchool(a, b) || byDistance(a, b) : byDistance(a, b) || bySchool(a, b)) || a.program.id - b.program.id,
   )
 }

@@ -15,6 +15,9 @@ import {
 } from '@/lib/profile/form'
 import { clearDraft, clearProfile, readDraft, readProfile, writeDraft, writeProfile } from '@/lib/profile/store'
 import type { Dictionary } from '@/i18n/dictionaries'
+import type { Locale } from '@/i18n/config'
+import { ITEM_CODES } from '@/lib/fit/review'
+import { reviewNames } from './FitReasons'
 
 type T = Dictionary['profile']
 
@@ -40,12 +43,15 @@ export default function ProfileForm({
   fields,
   t,
   subjects,
+  reviewItems,
 }: {
-  locale: string
+  locale: Locale
   fields: { code: string; name: string }[]
   t: T
   /** GSAT subject names in the page's language. */
   subjects: Record<GsatSubject, string>
+  /** Names of the official review items by code. */
+  reviewItems: Dictionary['fit']['reviewNames']
 }) {
   const router = useRouter()
   const [s, setS] = useState<State>(blankForm)
@@ -136,14 +142,18 @@ export default function ProfileForm({
           const n = t.item.replace('{n}', String(i + 1))
           const id = `${key}-${i}`
           const roc = isProject ? parseYear(it.year) : null
+          const codes = ITEM_CODES[it.type as ProjectType | ExperienceType] ?? []
           return (
             <fieldset key={id} className="space-y-3 card p-4">
               <legend className="px-1 text-sm">{n}</legend>
               <div>
                 <label htmlFor={`${id}-type`} className="block text-sm">{n} {t.itemType}</label>
-                <select id={`${id}-type`} className={input} value={it.type} onChange={(e) => updateItem(key, i, { type: e.target.value })}>
+                <select id={`${id}-type`} aria-describedby={`${id}-official`} className={input} value={it.type} onChange={(e) => updateItem(key, i, { type: e.target.value })}>
                   {types.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                 </select>
+                <p id={`${id}-official`} className="mt-1 text-xs text-subtle">
+                  {codes.length > 0 ? t.officialItem.replace('{items}', reviewNames(codes, reviewItems, locale)) : t.officialItemNone}
+                </p>
               </div>
               <div>
                 <label htmlFor={`${id}-name`} className="block text-sm">{n} {t.itemName}</label>

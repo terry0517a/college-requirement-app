@@ -7,6 +7,7 @@ import { useEffect, useRef } from 'react'
  * page it navigates away from hidden (its effects run again on return), and the browser's own
  * back button restores a whole page as it was left. Either way half-changed controls would
  * claim filters that the results below do not have.
+ * It also marks the folded panel as open or closed (see ExploreFilters).
  */
 export default function ExploreFormSync() {
   const ref = useRef<HTMLInputElement>(null)
@@ -24,7 +25,14 @@ export default function ExploreFormSync() {
       if (e.persisted) reset()
     }
     window.addEventListener('pageshow', onPageShow)
-    return () => window.removeEventListener('pageshow', onPageShow)
+    const details = ref.current?.form?.querySelector('details')
+    const mark = () => details?.nextElementSibling?.toggleAttribute('data-open', details.open)
+    mark()
+    details?.addEventListener('toggle', mark)
+    return () => {
+      window.removeEventListener('pageshow', onPageShow)
+      details?.removeEventListener('toggle', mark)
+    }
   }, [])
   return <input type="hidden" ref={ref} />
 }

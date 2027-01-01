@@ -1,6 +1,7 @@
 import { GSAT_SUBJECTS, type GsatSubject, type Profile } from '@/lib/profile/schema'
 import { actToSat, gsatToSat, standardValue, type StandardLabel } from './convert'
 import { FIELD_TO_OPENALEX } from './fields'
+import { reviewMatch } from './review'
 import type { FitInstitution, FitProgram, FitResult, Prov, Reason, Tier } from './types'
 
 export const USD_PER_TWD = 1 / 32
@@ -261,12 +262,22 @@ export function modifiers(profile: Profile, inst: FitInstitution): { delta: numb
   return { delta, reasons }
 }
 
+function reviewReasons(profile: Profile, program: FitProgram): Reason[] {
+  const match = reviewMatch(profile, program)
+  if (!match) return []
+  const { year, source } = program.tw!.review!
+  const codes = match.codes.join(',')
+  return [match.pct === null ? reason('reviewItemsNoPct', { codes, year }, source) : reason('reviewItems', { codes, pct: match.pct, year }, source)]
+}
+
 export function computeFit(profile: Profile, program: FitProgram, inst: FitInstitution): FitResult {
   if (!profile.grades) return insufficient(reason('noGrades'))
   const base = inst.country === 'TW' ? twFit(profile, program) : usFit(profile, inst)
-  if (base.tier === 'insufficient') return base
+  // Told, never counted: no source says how much a competition or a club is worth.
+  const review = reviewReasons(profile, program)
+  if (base.tier === 'insufficient') return { ...base, reasons: [...base.reasons, ...review] }
   const m = modifiers(profile, inst)
-  return { ...base, score: base.score + m.delta, bonus: m.delta, reasons: [...base.reasons, ...m.reasons] }
+  return { ...base, score: base.score + m.delta, bonus: m.delta, reasons: [...base.reasons, ...m.reasons, ...review] }
 }
 
 export function summarize(results: FitResult[]): Record<Tier, number> {

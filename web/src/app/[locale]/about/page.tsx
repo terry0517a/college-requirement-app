@@ -162,6 +162,7 @@ export default async function AboutPage({ params }: PageProps<'/[locale]/about'>
         <p>{t.fitTech}</p>
         <p>{t.fitUs}</p>
         <p>{t.fitConvert}</p>
+        <p>{t.fitExperience}</p>
         <h3 className="font-semibold">{t.fitSourcesTitle}</h3>
         <ul className="space-y-2">
           {CONVERSION_SOURCES.map((s) => {

@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import { initialView, parseView } from './view-state'
 
 test('round-trips what the student chose', () => {
-  const v = { ...initialView(), tier: 'safety' as const, q: '台大', field: 'cs', sort: 'school' as const, qualifies: ['female' as const], shown: { safety: 60, old: 40 }, open: ['old' as const], y: 1234 }
+  const v = { ...initialView(), tier: 'safety' as const, q: '台大', field: 'cs', sort: 'review' as const, experience: true, qualifies: ['female' as const], shown: { safety: 60, old: 40 }, open: ['old' as const], y: 1234 }
   expect(parseView(JSON.stringify(v))).toEqual(v)
 })
 

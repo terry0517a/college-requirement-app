@@ -30,7 +30,7 @@ export default async function ProfilePage({ params }: PageProps<'/[locale]/profi
         <h1 className="page-title">{dict.profile.title}</h1>
         <p className="text-sm text-subtle">{dict.profile.privacy}</p>
       </div>
-      <ProfileForm locale={locale} fields={fields} t={dict.profile} subjects={dict.fit.subjects} />
+      <ProfileForm locale={locale} fields={fields} t={dict.profile} subjects={dict.fit.subjects} reviewItems={dict.fit.reviewNames} />
     </div>
   )
 }

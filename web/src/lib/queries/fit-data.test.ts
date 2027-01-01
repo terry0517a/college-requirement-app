@@ -166,3 +166,10 @@ test('TW: a screening step on a skills test names the test instead of an unreada
     await sql`update admission_stat set sieve = ${JSON.stringify(before[0].sieve)}::jsonb where program_id = 101 and year = 2026 and pathway = 'tw_apply'`
   }
 })
+
+test('TW: the codes of the document review and its share come along with their source', async () => {
+  const d = await getFitData('TW')
+  const p = d.programs.find((x) => x.id === 101)!
+  expect(p.tw!.review).toMatchObject({ year: 2026, codes: 'ABCDFJNOPQ', pct: 50, source: { name: '大學甄選入學委員會' } })
+  expect(d.programs.find((x) => x.id === 103)!.tw).not.toHaveProperty('review')
+})

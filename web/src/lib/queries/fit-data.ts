@@ -2,6 +2,7 @@ import 'server-only'
 import { sql } from '@/db/client'
 import type { SieveStep, TwApplyRequirement, UacSubject } from '@/db/types'
 import { actToSat } from '@/lib/fit/convert'
+import { parseReviewItems, reviewShare } from '@/lib/fit/review'
 import type { FitData, FitInstitution, FitProgram, Prov } from '@/lib/fit/types'
 import { otherScreens, skillTests, thresholdEntries } from '@/lib/tw-terms'
 import { toNum } from './program'
@@ -39,6 +40,7 @@ export async function getFitData(country: 'TW' | 'US'): Promise<FitData> {
   const tuitionMap = new Map<number, FitInstitution['tuition']>()
   const sieveMap = new Map<number, NonNullable<FitProgram['tw']>['sieve']>()
   const thrMap = new Map<number, NonNullable<FitProgram['tw']>['thresholds']>()
+  const reviewMap = new Map<number, NonNullable<FitProgram['tw']>['review']>()
   const techMap = new Map<number, NonNullable<FitProgram['tw']>['tech']>()
 
   if (country === 'US') {
@@ -110,6 +112,8 @@ export async function getFitData(country: 'TW' | 'US'): Promise<FitData> {
       const values: Record<string, string> = Object.fromEntries(thresholdEntries(r.requirement))
       for (const screen of otherScreens(r.requirement)) values[screen] = '—'
       if (Object.keys(values).length) thrMap.set(r.program_id, { year: r.year, values, source: prov(r) })
+      const codes = parseReviewItems(r.requirement.stage2?.review_items)?.flatMap((g) => g.codes).join('')
+      if (codes) reviewMap.set(r.program_id, { year: r.year, codes, pct: reviewShare(r.requirement.stage2?.items), source: prov(r) })
     }
     const techs = await sql<(ProvRow & { program_id: number; year: number; min: number; subjects: UacSubject[] })[]>`
       select distinct on (a.program_id) a.program_id, a.year, a.min_score::float8 as min, a.subjects,
@@ -137,6 +141,7 @@ export async function getFitData(country: 'TW' | 'US'): Promise<FitData> {
     const sieve = sieveMap.get(p.id) ?? null
     const thresholds = thrMap.get(p.id) ?? null
     const tech = techMap.get(p.id) ?? null
+    const review = reviewMap.get(p.id)
     return {
       id: p.id,
       instId: p.institution_id,
@@ -144,7 +149,7 @@ export async function getFitData(country: 'TW' | 'US'): Promise<FitData> {
       nameEn: p.name_en,
       field: p.field_code,
       code: p.code,
-      tw: sieve || thresholds || tech ? { sieve, thresholds, ...(tech ? { tech } : {}) } : null,
+      tw: sieve || thresholds || tech || review ? { sieve, thresholds, ...(tech ? { tech } : {}), ...(review ? { review } : {}) } : null,
     }
   })
   return { institutions, programs }

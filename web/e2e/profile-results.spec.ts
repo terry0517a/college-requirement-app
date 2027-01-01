@@ -157,3 +157,22 @@ test.describe('without JavaScript', () => {
     })
   }
 })
+
+test('a competition in the profile: which programmes ask for it, in results and on the programme page', async ({ page }) => {
+  await page.goto('/zh/profile')
+  await page.getByRole('combobox', { name: '成績制度' }).selectOption('tw_gsat')
+  await page.getByRole('combobox', { name: '英文', exact: true }).selectOption('15')
+  await page.getByRole('button', { name: '新增實戰項目' }).click()
+  await expect(page.getByText('對應官方審查項目：競賽表現')).toBeVisible()
+  await page.getByLabel('第 1 項 名稱').fill('Wharton Global High School Investment Competition')
+  await page.getByRole('button', { name: '儲存並看結果' }).click()
+  await expect(page).toHaveURL(/results/)
+  await expect(page.getByText(/官方審查項目的競賽表現。目前清單裡有 1 個台灣校系/)).toBeVisible()
+  await page.getByRole('checkbox', { name: '只看這些校系' }).check()
+  await page.goto('/zh/programs/101')
+  await expect(page.locator('main')).toContainText('第二階段指定要看競賽表現（你有填）；審查資料占甄選總成績 50%')
+  await expect(page.locator('#apply')).toContainText('多元表現：高中自主學習計畫與成果、競賽表現、多元表現綜整心得')
+  await expect(page.locator('#apply')).toContainText('其他：自傳')
+  await page.goto('/en/programs/101')
+  await expect(page.locator('#apply')).toContainText('competition results')
+})

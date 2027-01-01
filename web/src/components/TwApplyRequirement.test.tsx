@@ -62,7 +62,7 @@ describe('requirement values', () => {
     stage2: {
       exam_date: '116.5.15 至 116.5.16',
       fee: 1500,
-      review_items: '修課紀錄(A)',
+      review_items: '修課紀錄(A)、多元表現(F、J)、其他(R.自傳)',
       items: [{ name: '審查資料', threshold: '70分', pct: 50 }],
     },
   } as unknown as Requirement
@@ -82,8 +82,16 @@ describe('requirement values', () => {
     expect(text()).toContain('15–16 May 2027')
     expect(text()).toContain('NT$1,500')
     expect(text()).toContain('70 points')
-    expect(text()).toContain('修課紀錄(A)')
+    expect(screen.getAllByRole('listitem').slice(0, 3).map((li) => li.textContent)).toEqual([
+      'Course records', 'Activities and achievements: self-directed study plan and results, competition results', 'Other: 自傳',
+    ])
     expect(text()).toContain(en.program.quoted)
+  })
+
+  it('quotes review materials written in another form as they are', () => {
+    const r = { ...base, stage2: { review_items: '高中在校成績證明、自傳' } } as unknown as Requirement
+    render(<TwApplyRequirement requirement={r} locale="zh" dict={zh as Dictionary} />)
+    expect(text()).toContain('高中在校成績證明、自傳')
   })
 
   it('shows labelled combinations instead of the unlabelled entry', () => {

@@ -63,12 +63,12 @@ test('about page covers sources, schedule, disclaimer and privacy', async ({ pag
   await expect(page.locator('main')).toContainText('once a week')
 })
 
-test('titles use the locale site name', async ({ page }) => {
+test('the site has one name, in English, in both languages', async ({ page }) => {
   await page.goto('/zh/about')
-  await expect(page).toHaveTitle(/大學資訊整合/)
+  await expect(page).toHaveTitle('關於本站 | University Finder')
+  await expect(page.locator('header').getByRole('link', { name: 'University Finder' })).toHaveText('UUniversity Finder')
   await page.goto('/en/about')
-  await expect(page).toHaveTitle(/University Finder/)
-  await expect(page).not.toHaveTitle(/大學資訊整合/)
+  await expect(page).toHaveTitle(/^About.* \| University Finder$/)
 })
 
 test('sitemap and robots', async ({ request }) => {

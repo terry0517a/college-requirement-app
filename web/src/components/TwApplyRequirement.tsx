@@ -3,7 +3,9 @@ import type { Locale } from '@/i18n/config'
 import type { Dictionary } from '@/i18n/dictionaries'
 import { formatRocDates, formatTwd, listSep as sep } from '@/lib/format'
 import { extraEntries, isRunTogether, multiplierEntries, thresholdEntries, twTerms } from '@/lib/tw-terms'
+import { parseReviewItems } from '@/lib/fit/review'
 import { safeHttpUrl } from '@/lib/url'
+import { reviewNames } from './FitReasons'
 import GlossaryLink from './GlossaryLink'
 
 /** One year's CAC requirement: quota, standards, multipliers, extras and the stage 2 schedule. */
@@ -24,12 +26,15 @@ export default function TwApplyRequirement({
   const extra = entries.filter(([k]) => !isRunTogether(k)).map(([k, v]) => `${k} ${v}`)
   if (extra.length < entries.length) extra.push(t.extraApcs)
   const s2 = r.stage2
+  // By name instead of by letter; a text in another form is quoted as it is.
+  const review = parseReviewItems(s2?.review_items)
+  const quotesReview = review ? review.some((g) => g.own.length > 0) : Boolean(s2?.review_items)
   const website = safeHttpUrl(s2?.website)
   const sieveImage = safeHttpUrl(r.sources?.sieve_image)
   const rulesPage = safeHttpUrl(r.sources?.rules_page)
   const weights = Object.entries(s2?.gsat_weights ?? {}).filter(([, v]) => v !== null)
   const hasQuotes = Boolean(
-    r.group || r.gender || extra.length || s2?.review_items || s2?.tiebreak_order?.length || s2?.items?.length,
+    r.group || r.gender || extra.length || quotesReview || s2?.tiebreak_order?.length || s2?.items?.length,
   )
   const row = (label: React.ReactNode, value: React.ReactNode) => (
     <>
@@ -71,7 +76,21 @@ export default function TwApplyRequirement({
             {weights.length > 0 && row(t.gsatWeights, weights.map(([k, v]) => `${terms.subject(k)} ×${Number(v)}`).join(sep(locale)))}
             {s2.stage1_pct != null && row(t.stage1Pct, `${s2.stage1_pct}%`)}
             {s2.tiebreak_order && s2.tiebreak_order.length > 0 && row(t.tiebreakOrder, s2.tiebreak_order.join(' > '))}
-            {s2.review_items && row(t.reviewItems, s2.review_items)}
+            {s2.review_items &&
+              row(
+                t.reviewItems,
+                review ? (
+                  <ul className="space-y-1">
+                    {review.map((g) => {
+                      const items = [...(g.codes.length > 0 ? [reviewNames(g.codes, dict.fit.reviewNames, locale)] : []), ...g.own].join(sep(locale))
+                      const name = dict.fit.reviewGroups[g.group]
+                      return <li key={g.group}>{g.group === '修課紀錄' ? name : `${name}${locale === 'zh' ? '：' : ': '}${items}`}</li>
+                    })}
+                  </ul>
+                ) : (
+                  s2.review_items
+                ),
+              )}
             {s2.exam_date && row(t.examDate, formatRocDates(s2.exam_date, locale))}
             {s2.expected_candidates != null && row(t.expectedCandidates, s2.expected_candidates)}
             {s2.fee != null && row(t.fee, formatTwd(s2.fee, locale))}

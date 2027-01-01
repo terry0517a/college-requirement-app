@@ -44,7 +44,7 @@ test('the field box follows the field that was picked on the home page', async (
   await page.goto('/zh')
   await page.getByRole('main').getByRole('link', { name: '法律', exact: true }).click()
   await expect(form(page).getByLabel('科系領域')).toHaveValue('law')
-  await page.locator('header').getByRole('link', { name: /大學資訊整合/ }).click()
+  await page.locator('header').getByRole('link', { name: /University Finder/ }).click()
   await page.getByRole('main').getByRole('link', { name: '資訊', exact: true }).click()
   await expect(page).toHaveURL(/field=cs/)
   await expect(form(page).getByLabel('科系領域')).toHaveValue('cs')
@@ -124,6 +124,18 @@ test.describe('on a phone', () => {
     await expect(page).toHaveURL(/q=/)
     await expect(page.getByText('共 1 所學校')).toBeInViewport()
     await expect(cards(page).first().getByRole('heading')).toBeInViewport()
+  })
+
+  test('more filters folds out and in, and marks its panel for browsers that miss the change', async ({ page }) => {
+    await page.goto('/zh/explore')
+    const more = form(page).getByText('更多篩選')
+    const panel = form(page).locator('details + div')
+    await more.click()
+    await expect(form(page).getByLabel('科系領域')).toBeVisible()
+    await expect(panel).toHaveAttribute('data-open', '')
+    await more.click()
+    await expect(form(page).getByLabel('科系領域')).toBeHidden()
+    await expect(panel).not.toHaveAttribute('data-open')
   })
 
   test('with filters unfolded the page moves down to the results', async ({ page }) => {

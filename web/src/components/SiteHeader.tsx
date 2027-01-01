@@ -12,7 +12,7 @@ export function Seal({ className = 'h-6 w-6 text-sm' }: { className?: string }) 
       aria-hidden="true"
       className={`inline-flex flex-none items-center justify-center rounded-md bg-brand font-serif leading-none font-bold text-page ${className}`}
     >
-      學
+      U
     </span>
   )
 }
@@ -49,18 +49,10 @@ export default function SiteHeader({ locale, dict }: { locale: Locale; dict: Dic
         >
           <NavLinks items={items} />
         </nav>
-        {/* The region menu gives way on narrow screens: it shrinks, and below 350px in English it goes
+        {/* The region menu gives way on narrow screens: it shrinks, and below 358px it goes
             (Explore and the home page have the same choice). */}
-        <div
-          className={`ml-auto flex min-w-0 flex-1 basis-32 items-center justify-end gap-3 sm:flex-none sm:basis-auto sm:gap-5 ${
-            locale === 'en' ? 'max-[349px]:basis-0' : ''
-          }`}
-        >
-          <div
-            className={`min-w-0 [&_label]:min-w-0 [&_select]:min-w-0 [&_select]:text-ellipsis max-sm:[&_label>span]:sr-only ${
-              locale === 'en' ? 'max-[349px]:hidden' : ''
-            }`}
-          >
+        <div className="ml-auto flex min-w-0 flex-1 basis-32 items-center justify-end gap-3 max-[358px]:basis-0 sm:flex-none sm:basis-auto sm:gap-5">
+          <div className="min-w-0 max-sm:[&_label>span]:sr-only max-[358px]:hidden [&_label]:min-w-0 [&_select]:min-w-0 [&_select]:text-ellipsis">
             <RegionSelect locale={locale} labels={dict.region} />
           </div>
           <LanguageSwitch locale={locale} label={dict.lang.switchTo} />

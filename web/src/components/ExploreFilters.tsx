@@ -15,7 +15,9 @@ const button = 'min-h-11 shrink-0 lg:min-h-10'
  * Plain GET form: works without JS. Server component; values come from parsed params, and the
  * key remounts it whenever they change, so the controls always show what is applied.
  * On phones everything but the keyword is folded behind a <details>; it is a sibling of the
- * panel it opens so that wide screens can always show the panel.
+ * panel it opens so that wide screens can always show the panel. The panel follows the `open`
+ * attribute by a plain selector, and ExploreFormSync marks the panel itself as well: a browser that
+ * does not restyle what comes after an element when its attribute changes would show nothing.
  */
 export default function ExploreFilters({
   params,
@@ -63,16 +65,16 @@ export default function ExploreFilters({
           {t.search}
         </button>
       </div>
-      <details open={active > 0} className="group peer sm:hidden">
+      <details open={active > 0} className="sm:hidden">
         <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-sm [&::-webkit-details-marker]:hidden">
           <span
             aria-hidden="true"
-            className="inline-block size-1.5 rotate-45 border-r-[1.5px] border-b-[1.5px] border-subtle transition-transform group-open:-rotate-[135deg]"
+            className="inline-block size-1.5 rotate-45 border-r-[1.5px] border-b-[1.5px] border-subtle transition-transform [details[open]_&]:-rotate-[135deg]"
           />
           {active > 0 ? t.moreFiltersActive.replace('{n}', String(active)) : t.moreFilters}
         </summary>
       </details>
-      <div className="hidden gap-4 pt-1 pb-3 peer-open:grid sm:grid sm:grid-cols-2 sm:pt-4 sm:pb-0 lg:grid-cols-3">
+      <div className="hidden gap-4 pt-1 pb-3 data-open:grid [details[open]~&]:grid sm:grid sm:grid-cols-2 sm:pt-4 sm:pb-0 lg:grid-cols-3">
         <label className="block text-sm">
           <span className="text-subtle">{dict.region.label}</span>
           <select name="region" defaultValue={params.region} className={input}>
