@@ -22,6 +22,25 @@ async function saveProfile(page: Page) {
   await expect(page).toHaveURL(/\/zh\/results/)
 }
 
+// On a slow phone the page shows seconds before its scripts run. What was chosen in that time used
+// to be wiped without a word: the form then saved fewer marks than the visitor had entered.
+test('the form takes answers only once it can keep them', async ({ page }) => {
+  let release = () => {}
+  const held = new Promise<void>((r) => (release = r))
+  await page.route(/\/_next\/static\/.*\.js/, async (route) => {
+    await held
+    await route.continue()
+  })
+  await page.goto('/zh/profile', { waitUntil: 'commit' })
+  await expect(page.getByLabel('英文')).toBeVisible()
+  await expect(page.getByLabel('英文')).toBeDisabled()
+  await expect(page.getByRole('button', { name: '儲存並看結果' })).toBeDisabled()
+  release()
+  await page.getByLabel('英文').selectOption('15')
+  await settled(page)
+  await expect(page.getByLabel('英文')).toHaveValue('15')
+})
+
 test('no profile: no fit badge, results asks to fill profile', async ({ page }) => {
   await page.goto('/zh/programs/101')
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()

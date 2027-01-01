@@ -191,163 +191,166 @@ export default function ProfileForm({
 
   return (
     <form
-      className="min-w-0 space-y-10 [@media(scripting:none)]:hidden"
+      className="min-w-0 [@media(scripting:none)]:hidden"
       onSubmit={(e) => {
         e.preventDefault()
         submit()
       }}
     >
-      {restored && dirty && (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg bg-tint px-4 py-3 text-sm">
-          <p className="min-w-0 flex-1 basis-60">{t.draftNotice}</p>
+      {/* Closed until the saved answers are read: what is entered before that would be overwritten. */}
+      <fieldset disabled={saved === null} className="min-w-0 space-y-10">
+        {restored && dirty && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg bg-tint px-4 py-3 text-sm">
+            <p className="min-w-0 flex-1 basis-60">{t.draftNotice}</p>
+            <button
+              type="button"
+              className={btn}
+              onClick={() => {
+                if (saved) setS(saved)
+                setRestored(false)
+                setSubmitted(false)
+              }}
+            >
+              {t.draftDiscard}
+            </button>
+          </div>
+        )}
+
+        <Section
+          title={t.gradesTitle}
+          hint={
+            <>
+              {s.system === 'tw_gsat' && t.gradesHintTw}
+              {s.system === 'us' && t.gradesHintUs}
+              {locale === 'en' && ' '}
+              {t.gradesOneSystem}
+            </>
+          }
+        >
+          <div>
+            <label htmlFor="pf-system" className="block text-sm">
+              {t.system}{locale === 'en' && ' '}<span className="text-subtle">{t.required}</span>
+            </label>
+            <select id="pf-system" className={input} value={s.system} onChange={(e) => set('system', e.target.value as State['system'])} {...invalid('pf-system')}>
+              <option value="">{t.systemNone}</option>
+              <option value="tw_gsat">{t.systemTw}</option>
+              <option value="us">{t.systemUs}</option>
+            </select>
+            {message('pf-system')}
+          </div>
+          {s.system === 'tw_gsat' && (
+            <fieldset className="min-w-0">
+              <legend className="mb-3 text-sm font-medium">
+                {t.atLeastOneSubject}{locale === 'en' && ' '}<span className="font-normal text-subtle">{t.required}</span>
+              </legend>
+              <div className="grid gap-x-5 gap-y-4 sm:grid-cols-2">
+                {GSAT_SUBJECTS.map((sub) => {
+                  const id = `pf-gsat-${sub}`
+                  return (
+                    <div key={sub}>
+                      <label htmlFor={id} className="block text-sm">{subjects[sub]}</label>
+                      <select id={id} className={input} value={s.gsat[sub] ?? ''} onChange={(e) => set('gsat', { ...s.gsat, [sub]: e.target.value })} {...invalid(id)}>
+                        <option value="">{t.notTaken}</option>
+                        {gradeOptions.map((g) => <option key={g} value={g}>{g}</option>)}
+                      </select>
+                      {message(id)}
+                    </div>
+                  )
+                })}
+                <div>
+                  <label htmlFor="pf-listening" className="block text-sm">{t.listening}</label>
+                  <select id="pf-listening" className={input} value={s.listening} onChange={(e) => set('listening', e.target.value)}>
+                    <option value="">{t.notTaken}</option>
+                    {['A', 'B', 'C', 'F'].map((l) => <option key={l} value={l}>{l}</option>)}
+                  </select>
+                </div>
+              </div>
+            </fieldset>
+          )}
+          {s.system === 'us' && (
+            <fieldset className="min-w-0">
+              <legend className="mb-3 text-sm font-medium">
+                {t.satOrAct}{locale === 'en' && ' '}<span className="font-normal text-subtle">{t.required}</span>
+              </legend>
+              <div className="grid gap-x-5 gap-y-4 sm:grid-cols-2">
+                {number('pf-satrw', t.satRw, 'satRw', { min: 200, max: 800, step: '10' })}
+                {number('pf-satmath', t.satMath, 'satMath', { min: 200, max: 800, step: '10' })}
+                {number('pf-act', t.act, 'act', { min: 1, max: 36 })}
+                {number('pf-gpa', t.gpa, 'gpa', { min: 0, max: 4, step: '0.01' })}
+              </div>
+            </fieldset>
+          )}
+        </Section>
+
+        <Section title={t.fieldsTitle} hint={t.fieldsHint}>
+          <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 sm:grid-cols-3 sm:gap-x-5">
+            {fields.map((f) => (
+              <label key={f.code} className="flex min-w-0 items-start gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="mt-1 shrink-0"
+                  checked={s.fields.includes(f.code)}
+                  onChange={(e) => set('fields', e.target.checked ? [...s.fields, f.code] : s.fields.filter((c) => c !== f.code))}
+                />
+                <span className="min-w-0 break-words">{f.name}</span>
+              </label>
+            ))}
+          </div>
+        </Section>
+
+        <Section title={t.budgetTitle} hint={t.budgetHint}>
+          <div className="grid gap-x-5 gap-y-4 sm:grid-cols-2">
+            {number('pf-budget', t.budgetAmount, 'budgetAmount', { min: 1 })}
+            <div>
+              <label htmlFor="pf-currency" className="block text-sm">{t.currency}</label>
+              <select id="pf-currency" className={input} value={s.currency} onChange={(e) => set('currency', e.target.value as State['currency'])}>
+                <option value="TWD">TWD</option>
+                <option value="USD">USD</option>
+              </select>
+            </div>
+          </div>
+        </Section>
+
+        <Section title={t.residenceTitle} hint={t.residenceHint}>
+          <div>
+            <label htmlFor="pf-country" className="block text-sm">{t.country}</label>
+            <select id="pf-country" className={input} value={s.country} onChange={(e) => set('country', e.target.value as State['country'])}>
+              <option value="TW">{t.countryTW}</option>
+              <option value="US">{t.countryUS}</option>
+              <option value="other">{t.countryOther}</option>
+            </select>
+          </div>
+          {s.country === 'US' && (
+            <div>
+              <label htmlFor="pf-state" className="block text-sm">{t.usState}</label>
+              <input id="pf-state" maxLength={2} className={input} value={s.usState} onChange={(e) => set('usState', e.target.value)} {...invalid('pf-state')} />
+              {message('pf-state')}
+            </div>
+          )}
+        </Section>
+
+        {itemList('projects', projectTypes, t.projectsTitle, t.projectsHint, t.addProject)}
+        {itemList('experiences', experienceTypes, t.experiencesTitle, t.experiencesHint, t.addExperience)}
+
+        {saveError && <p role="alert" className="text-sm text-red-700 dark:text-red-400">{saveError}</p>}
+        <div className="flex flex-wrap gap-3 whitespace-nowrap">
+          <button type="submit" className="btn-primary">{t.save}</button>
           <button
             type="button"
-            className={btn}
+            className="btn-ghost px-4 py-2"
             onClick={() => {
-              if (saved) setS(saved)
+              if (!window.confirm(t.confirmClear)) return
+              clearProfile()
+              setS(blankForm())
+              setSaved(blankForm())
               setRestored(false)
               setSubmitted(false)
             }}
           >
-            {t.draftDiscard}
+            {t.clear}
           </button>
         </div>
-      )}
-
-      <Section
-        title={t.gradesTitle}
-        hint={
-          <>
-            {s.system === 'tw_gsat' && t.gradesHintTw}
-            {s.system === 'us' && t.gradesHintUs}
-            {locale === 'en' && ' '}
-            {t.gradesOneSystem}
-          </>
-        }
-      >
-        <div>
-          <label htmlFor="pf-system" className="block text-sm">
-            {t.system}{locale === 'en' && ' '}<span className="text-subtle">{t.required}</span>
-          </label>
-          <select id="pf-system" className={input} value={s.system} onChange={(e) => set('system', e.target.value as State['system'])} {...invalid('pf-system')}>
-            <option value="">{t.systemNone}</option>
-            <option value="tw_gsat">{t.systemTw}</option>
-            <option value="us">{t.systemUs}</option>
-          </select>
-          {message('pf-system')}
-        </div>
-        {s.system === 'tw_gsat' && (
-          <fieldset className="min-w-0">
-            <legend className="mb-3 text-sm font-medium">
-              {t.atLeastOneSubject}{locale === 'en' && ' '}<span className="font-normal text-subtle">{t.required}</span>
-            </legend>
-            <div className="grid gap-x-5 gap-y-4 sm:grid-cols-2">
-              {GSAT_SUBJECTS.map((sub) => {
-                const id = `pf-gsat-${sub}`
-                return (
-                  <div key={sub}>
-                    <label htmlFor={id} className="block text-sm">{subjects[sub]}</label>
-                    <select id={id} className={input} value={s.gsat[sub] ?? ''} onChange={(e) => set('gsat', { ...s.gsat, [sub]: e.target.value })} {...invalid(id)}>
-                      <option value="">{t.notTaken}</option>
-                      {gradeOptions.map((g) => <option key={g} value={g}>{g}</option>)}
-                    </select>
-                    {message(id)}
-                  </div>
-                )
-              })}
-              <div>
-                <label htmlFor="pf-listening" className="block text-sm">{t.listening}</label>
-                <select id="pf-listening" className={input} value={s.listening} onChange={(e) => set('listening', e.target.value)}>
-                  <option value="">{t.notTaken}</option>
-                  {['A', 'B', 'C', 'F'].map((l) => <option key={l} value={l}>{l}</option>)}
-                </select>
-              </div>
-            </div>
-          </fieldset>
-        )}
-        {s.system === 'us' && (
-          <fieldset className="min-w-0">
-            <legend className="mb-3 text-sm font-medium">
-              {t.satOrAct}{locale === 'en' && ' '}<span className="font-normal text-subtle">{t.required}</span>
-            </legend>
-            <div className="grid gap-x-5 gap-y-4 sm:grid-cols-2">
-              {number('pf-satrw', t.satRw, 'satRw', { min: 200, max: 800, step: '10' })}
-              {number('pf-satmath', t.satMath, 'satMath', { min: 200, max: 800, step: '10' })}
-              {number('pf-act', t.act, 'act', { min: 1, max: 36 })}
-              {number('pf-gpa', t.gpa, 'gpa', { min: 0, max: 4, step: '0.01' })}
-            </div>
-          </fieldset>
-        )}
-      </Section>
-
-      <Section title={t.fieldsTitle} hint={t.fieldsHint}>
-        <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 sm:grid-cols-3 sm:gap-x-5">
-          {fields.map((f) => (
-            <label key={f.code} className="flex min-w-0 items-start gap-2 text-sm">
-              <input
-                type="checkbox"
-                className="mt-1 shrink-0"
-                checked={s.fields.includes(f.code)}
-                onChange={(e) => set('fields', e.target.checked ? [...s.fields, f.code] : s.fields.filter((c) => c !== f.code))}
-              />
-              <span className="min-w-0 break-words">{f.name}</span>
-            </label>
-          ))}
-        </div>
-      </Section>
-
-      <Section title={t.budgetTitle} hint={t.budgetHint}>
-        <div className="grid gap-x-5 gap-y-4 sm:grid-cols-2">
-          {number('pf-budget', t.budgetAmount, 'budgetAmount', { min: 1 })}
-          <div>
-            <label htmlFor="pf-currency" className="block text-sm">{t.currency}</label>
-            <select id="pf-currency" className={input} value={s.currency} onChange={(e) => set('currency', e.target.value as State['currency'])}>
-              <option value="TWD">TWD</option>
-              <option value="USD">USD</option>
-            </select>
-          </div>
-        </div>
-      </Section>
-
-      <Section title={t.residenceTitle} hint={t.residenceHint}>
-        <div>
-          <label htmlFor="pf-country" className="block text-sm">{t.country}</label>
-          <select id="pf-country" className={input} value={s.country} onChange={(e) => set('country', e.target.value as State['country'])}>
-            <option value="TW">{t.countryTW}</option>
-            <option value="US">{t.countryUS}</option>
-            <option value="other">{t.countryOther}</option>
-          </select>
-        </div>
-        {s.country === 'US' && (
-          <div>
-            <label htmlFor="pf-state" className="block text-sm">{t.usState}</label>
-            <input id="pf-state" maxLength={2} className={input} value={s.usState} onChange={(e) => set('usState', e.target.value)} {...invalid('pf-state')} />
-            {message('pf-state')}
-          </div>
-        )}
-      </Section>
-
-      {itemList('projects', projectTypes, t.projectsTitle, t.projectsHint, t.addProject)}
-      {itemList('experiences', experienceTypes, t.experiencesTitle, t.experiencesHint, t.addExperience)}
-
-      {saveError && <p role="alert" className="text-sm text-red-700 dark:text-red-400">{saveError}</p>}
-      <div className="flex flex-wrap gap-3 whitespace-nowrap">
-        <button type="submit" className="btn-primary">{t.save}</button>
-        <button
-          type="button"
-          className="btn-ghost px-4 py-2"
-          onClick={() => {
-            if (!window.confirm(t.confirmClear)) return
-            clearProfile()
-            setS(blankForm())
-            setSaved(blankForm())
-            setRestored(false)
-            setSubmitted(false)
-          }}
-        >
-          {t.clear}
-        </button>
-      </div>
+      </fieldset>
     </form>
   )
 }
