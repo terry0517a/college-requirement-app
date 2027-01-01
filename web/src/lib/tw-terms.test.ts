@@ -1,4 +1,4 @@
-import { extraEntries, inSubjectOrder, isPointScore, isRunTogether, maxWeightedScore, multiplierEntries, otherScreens, starItem, thresholdEntries, twTerms } from './tw-terms'
+import { extraEntries, inSubjectOrder, isPointScore, isRunTogether, maxWeightedScore, multiplierEntries, otherScreens, starItem, thresholdEntries, twTerms, skillTests } from './tw-terms'
 
 test('zh keeps the official wording', () => {
   const t = twTerms('zh')
@@ -117,4 +117,17 @@ test('star programme items: as printed in Chinese, explained in English', () => 
 
 test('subjects are listed in the exam\'s own order', () => {
   expect(inSubjectOrder([['自然', 1], ['其他', 2], ['數學A', 3], ['國文', 4]]).map(([s]) => s)).toEqual(['國文', '數學A', '自然', '其他'])
+})
+
+test('skills tests of art and PE departments', () => {
+  const en = twTerms('en')
+  expect(skillTests({ label: '(素描+國文)80', subjects: [], min_score: 80 })).toEqual(['素描', '國文'])
+  expect(skillTests({ label: '主修84.5', subjects: [], min_score: 84.5 })).toEqual(['主修'])
+  for (const label of ['國英18', '素苗39', '']) expect(skillTests({ label, subjects: [], min_score: 18 }), label).toBeNull()
+  const art = { label: '(素描+彩繪技法+創意表現)174', subjects: [], min_score: 174 }
+  expect(twTerms('zh').step(art)).toBe('素描+彩繪技法+創意表現')
+  expect(en.step(art)).toBe('Drawing (素描) + Painting techniques (彩繪技法) + Creative expression (創意表現)')
+  expect(en.step({ label: '體育百分等級75.3', subjects: [], min_score: 75.3 })).toBe('PE test percentile (體育百分等級)')
+  expect(en.step({ label: '(素描+國文)80', subjects: [], min_score: 80 })).toBe('Drawing + Chinese (國文)')
+  for (const s of ['素描', '水墨書畫', '美術鑑賞', '體育百分等級']) expect(isPointScore({ label: `${s}12`, subjects: [], min_score: 12 })).toBe(true)
 })

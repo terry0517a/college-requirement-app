@@ -154,3 +154,15 @@ test('US: a school without an SAT range gets one from its ACT range; an SAT rang
     await sql`delete from admission_requirement where program_id = 1101`
   }
 })
+
+test('TW: a screening step on a skills test names the test instead of an unreadable step', async () => {
+  const before = await sql`select sieve from admission_stat where program_id = 101 and year = 2026 and pathway = 'tw_apply'`
+  const steps = [{ order: 1, label: '國英18', subjects: ['國文', '英文'], min_score: '18' }, { order: 2, label: '(素描+彩繪技法)174', subjects: [], min_score: '174' }]
+  try {
+    await sql`update admission_stat set sieve = ${JSON.stringify(steps)}::jsonb where program_id = 101 and year = 2026 and pathway = 'tw_apply'`
+    const p = (await getFitData('TW')).programs.find((x) => x.id === 101)!
+    expect(p.tw!.sieve!.steps.map((s) => s.subjects)).toEqual([['國文', '英文'], ['素描', '彩繪技法']])
+  } finally {
+    await sql`update admission_stat set sieve = ${JSON.stringify(before[0].sieve)}::jsonb where program_id = 101 and year = 2026 and pathway = 'tw_apply'`
+  }
+})

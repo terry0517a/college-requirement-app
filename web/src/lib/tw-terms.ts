@@ -19,6 +19,12 @@ const SKILLS: Record<string, string> = {
   樂理: 'Music theory',
   視唱: 'Sight-singing',
   聽寫: 'Dictation',
+  素描: 'Drawing',
+  彩繪技法: 'Painting techniques',
+  創意表現: 'Creative expression',
+  水墨書畫: 'Ink painting and calligraphy',
+  美術鑑賞: 'Art appreciation',
+  體育百分等級: 'PE test percentile',
 }
 /** Subject abbreviations printed by the UAC, and their long forms. */
 const PLACEMENT: Record<string, string> = {
@@ -72,6 +78,12 @@ function stepName(s: Step): string {
   return name.replace(/^\((.*)\)$/, '$1')
 }
 
+/** The tests of a step that uses a skills test, like 素描 or 素描+國文; null for any other step. */
+export function skillTests(s: Step): string[] | null {
+  const parts = stepName(s).split('+')
+  return parts.some((p) => p in SKILLS) && parts.every((p) => p in SKILLS || p in GSAT) ? parts : null
+}
+
 /** Translators for one block. In English the Chinese term follows in brackets the first time only. */
 export function twTerms(locale: Locale) {
   const seen = new Set<string>()
@@ -105,7 +117,7 @@ export function twTerms(locale: Locale) {
     step: (s: Step) => {
       const name = stepName(s)
       if (locale === 'zh') return name
-      return name in SKILLS ? subject(name) : combo(name)
+      return skillTests(s)?.map(subject).join(' + ') ?? combo(name)
     },
   }
 }

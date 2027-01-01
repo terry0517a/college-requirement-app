@@ -1,5 +1,6 @@
 import pytest, psycopg
 from collegedata.sources import ensure_source
+from conftest import MIGRATIONS_DIR
 
 USAGE_TABLES = ("rate_limit_event", "visit_day", "visit_month", "visitor_seen", "usage_daily", "usage_monthly",
                 # 0018: guards around the counters and the admin login
@@ -298,3 +299,24 @@ def test_anon_cannot_read_case_public(db):
     db.execute("set local role anon")
     with pytest.raises(psycopg.errors.InsufficientPrivilege):
         db.execute("select count(*) from case_public")
+
+
+def test_requeue_of_screening_images_keeps_the_ones_that_were_read_whole(db):
+    sid = ensure_source(db, "cac")
+    inst = db.execute("insert into institution (name_zh, name_en, domain, country_code, source_id, source_url, fetched_at) "
+                      "values ('國立臺灣師範大學', 'National Taiwan Normal University', 'ntnu.edu.tw', 'TW', %s, 'x', now()) returning id", (sid,)).fetchone()[0]
+    fetched = [(113, "001", "done", 0), (113, "002", "done", 0), (113, "022", "done", 6), (113, "056", "failed", 39), (114, "002", "done", 0)]
+    for roc, code, status, skipped in fetched:
+        db.execute("insert into cac_fetch (job, roc_year, school_code, url, status, rows_skipped, attempts, fetched_at) "
+                   "values ('cac_sieve', %s, %s, 'u', %s, %s, 5, now())", (roc, code, status, skipped))
+    db.execute("insert into cac_fetch (job, roc_year, school_code, url, status, rows_skipped, attempts, fetched_at) "
+               "values ('cac_rules', 113, '022', 'u', 'done', 6, 1, now())")
+    for name, year, quota in (("機電工程學系", 2024, 111), ("歷史學系(公費生)", 2025, 1)):
+        pid = db.execute("insert into program (institution_id, name_zh, source_id, source_url, fetched_at) "
+                         "values (%s, %s, %s, 'x', now()) returning id", (inst, name, sid)).fetchone()[0]
+        db.execute("insert into admission_requirement (program_id, year, pathway, system_code, requirement, source_id, source_url, fetched_at) "
+                   "values (%s, %s, 'tw_apply', 'tw_gsat', %s::jsonb, %s, 'x', now())",
+                   (pid, year, '{"cac_code": "002362", "quota": %d, "group": "一般校系", "sources": {"sieve_image": "u"}}' % quota, sid))
+    db.execute((MIGRATIONS_DIR / "0022_requeue_cac_sieve_skills.sql").read_text())
+    left = db.execute("select job, roc_year, school_code from cac_fetch order by 1, 2, 3").fetchall()
+    assert left == [("cac_rules", 113, "022"), ("cac_sieve", 113, "001"), ("cac_sieve", 114, "002")]

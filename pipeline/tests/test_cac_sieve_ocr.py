@@ -465,3 +465,78 @@ def test_misreadings_seen_on_the_113_to_115_images_are_put_right(read, right):
 def test_correct_names_pass_through_the_repairs_unchanged(name):
     from collegedata.parsers.cac_sieve import repair_program_name
     assert repair_program_name(name) == name
+
+@pytest.fixture(scope="module")
+def art_pe():
+    return parse_sieve_image((FIX / "115_022_art_pe_crop.png").read_bytes(), "022")
+
+def test_art_and_pe_tables_give_each_programme_two_lines(art_pe):
+    # The code, name, quota and screening cells span both lines; the subjects are on the upper line, the
+    # skills tests (素描 and so on) on the lower one.
+    assert art_pe.rows_skipped == 0 and art_pe.groups == ["美術校系", "體育校系"]
+    art, design, pe = art_pe.rows
+    assert [(r.cac_code, r.name, r.quota) for r in art_pe.rows] == [
+        ("022222", "美術學系", 17), ("022232", "視覺設計學系", 15), ("022242", "體育學系", 9)]
+    assert all(v is None for v in art.thresholds.values())
+    assert {k: v for k, v in art.multipliers.items() if v is not None} == {"學測科目組合": Decimal("5")}
+    assert {k: v for k, v in art.extra.items() if v} == {"術科素描倍率": "15"}
+    assert [(s.order, s.label, s.subjects, s.min_score) for s in art.sieve] == [
+        (1, "素描39", [], Decimal("39")), (2, "國英18", ["國文", "英文"], Decimal("18"))]
+    assert {k: v for k, v in design.extra.items() if v} == {"術科素描倍率": "6", "術科彩繪技法倍率": "6", "術科創意表現倍率": "6"}
+    assert [s.label for s in design.sieve] == ["國英19", "(素描+彩繪技法+創意表現)174"]
+    assert {k: v for k, v in pe.thresholds.items() if v} == {"國文": "均標"}
+    assert {k: v for k, v in pe.multipliers.items() if v is not None} == {"國文": 6, "英文": 6, "數學B": 6}
+    assert {k: v for k, v in pe.extra.items() if v} == {"術科體育百分等級檢定": "底標", "術科體育百分等級倍率": "15"}
+    assert [(s.label, s.subjects, s.min_score) for s in pe.sieve] == [
+        ("體育百分等級14.19", [], Decimal("14.19")), ("(國文+英文+數學B)21", ["國文", "英文", "數學B"], Decimal("21"))]
+    assert all(r.overflow_tiebreak for r in art_pe.rows)
+
+def _two(name: str, code: str):
+    return parse_sieve_image((FIX / name).read_bytes(), code)
+
+def test_pe_table_of_114_reads_subjects_written_in_lower_case():
+    r = _two("114_039_pe_crop.png", "039")
+    assert r.rows_skipped == 0
+    assert [(x.cac_code, x.gender, x.name, x.quota, [s.label for s in x.sieve]) for x in r.rows] == [
+        ("039042", None, "運動保健學系(體育術科組)", 6, ["國英自21"]),
+        ("039052", None, "體育推廣學系(一般組)", 13, ["國英社25"]),
+        ("039062", None, "體育推廣學系(拔河組)", 5, ["國英社4"]),
+        ("039072", "女", "體育推廣學系(女子啦啦舞組)", 5, ["國英社13"]),
+        ("039082", None, "適應體育學系", 21, ["國英13", "國文9", "英文5"])]
+    assert {k: v for k, v in r.rows[0].thresholds.items() if v} == {"英文": "底標", "數學A": "底標", "數學B": "底標"}
+    assert {k: v for k, v in r.rows[0].extra.items() if v} == {"術科體育百分等級檢定": "後標"}
+
+def test_art_table_of_113_repairs_the_names_of_the_skills_tests():
+    r = _two("113_056_art_crop.png", "056")
+    assert r.rows_skipped == 0
+    assert [(x.gender, x.name, x.quota, [s.label for s in x.sieve]) for x in r.rows] == [
+        (None, "美術學系", 11, ["(素描+彩繪技法+美術鑑賞)242", "(國文+英文)16"]),
+        (None, "書畫藝術學系", 14, ["水墨書畫84"]),
+        ("男", "雕塑學系", 7, ["美術鑑賞36", "創意表現39", "素描90"]),
+        ("女", "雕塑學系", 6, ["美術鑑賞34", "創意表現42", "素描93"])]
+
+def test_music_table_reads_the_listening_grade_below_the_science_column():
+    r = _two("113_056_music_crop.png", "056")
+    assert r.rows_skipped == 0
+    assert [(x.extra["主修樂器"], x.quota, x.thresholds["自然"], x.thresholds["英聽"], [s.label for s in x.sieve]) for x in r.rows] == [
+        ("鋼琴", 12, None, "C", ["主修70.14"]), ("聲樂", 7, None, "C", ["主修83.43"]), ("小提琴", 7, None, "C", ["主修75.79"])]
+
+def test_a_skills_test_name_that_was_misread_is_not_published():
+    with pytest.raises(ValueError):
+        cac_sieve.check_two_line_labels([cac_sieve.parse_sieve_cell("(素描+彩技去)12")])
+    cac_sieve.check_two_line_labels([cac_sieve.parse_sieve_cell("(素描+彩繪技法)12"), cac_sieve.parse_sieve_cell("國英12")])
+
+def test_a_lone_quota_of_five_read_as_u():
+    assert cac_sieve.parse_quota("u") == 5
+
+def _ink(*strokes: int) -> np.ndarray:
+    cell = np.full((40, 60), 190, np.uint8)
+    for x in strokes:
+        cell[12:27, x:x + 3] = 20
+    return cell
+
+@pytest.mark.parametrize("read, strokes, quota", [
+    ("1", (20, 30), "11"), ("111", (20, 30), "11"), ("1.1", (20, 30), "11"), ("1", (20,), "1"),
+    ("12", (20, 30), "12"), ("", (), "")])
+def test_a_quota_of_ones_is_counted_on_the_image(read, strokes, quota):
+    assert cac_sieve.count_ones(read, _ink(*strokes), 0, 39, 0, 59) == quota

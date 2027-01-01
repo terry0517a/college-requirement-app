@@ -3,7 +3,7 @@ import { sql } from '@/db/client'
 import type { SieveStep, TwApplyRequirement, UacSubject } from '@/db/types'
 import { actToSat } from '@/lib/fit/convert'
 import type { FitData, FitInstitution, FitProgram, Prov } from '@/lib/fit/types'
-import { otherScreens, thresholdEntries } from '@/lib/tw-terms'
+import { otherScreens, skillTests, thresholdEntries } from '@/lib/tw-terms'
 import { toNum } from './program'
 
 const iso = (d: Date | string) => new Date(d).toISOString()
@@ -94,7 +94,7 @@ export async function getFitData(country: 'TW' | 'US'): Promise<FitData> {
     for (const r of sieves) {
       sieveMap.set(r.program_id, {
         year: r.year,
-        steps: r.sieve.map((s) => ({ label: s.label, subjects: s.subjects, min: toNum(s.min_score) })),
+        steps: r.sieve.map((s) => ({ label: s.label, subjects: s.subjects.length > 0 ? s.subjects : (skillTests(s) ?? []), min: toNum(s.min_score) })),
         source: prov(r),
       })
     }

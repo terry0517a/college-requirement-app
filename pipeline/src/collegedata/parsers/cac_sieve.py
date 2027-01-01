@@ -174,7 +174,7 @@ def parse_multiplier(s: str) -> Decimal | None:
 
 def parse_quota(s: str) -> int:
     # a quota is an integer: any dot is noise (115 台大 001052 quota 11 read as 1.1 by the v5 model)
-    return int(normalize_text(s).replace(".", ""))
+    return int(_glyph_sub("multiplier_glyphs", normalize_text(s), "quota").replace(".", ""))
 
 
 @dataclass
@@ -291,11 +291,13 @@ class RapidOcrEngine:
 # -------------------------------------------------------------- header mapping
 
 _SUBJECT_HEADERS = ("國文", "英文", "數學A", "數學B", "社會", "自然", "英聽")
+# Six screening columns in most tables, eleven in the music, art and PE ones.
+_ORDERS = ("一", "二", "三", "四", "五", "六", "七", "八", "九", "十", "十一")
 KNOWN_HEADERS: dict[str, str] = {
     "校系代碼": "code", "性別要求": "gender", "校系名稱": "name", "招生名額": "quota",
     **{h: h for h in _SUBJECT_HEADERS},
     "學測科目組合": "學測科目組合",
-    **{f"篩選順序{n}": f"sieve{i}" for i, n in enumerate("一二三四五六", 1)},
+    **{f"篩選順序{n}": f"sieve{i}" for i, n in enumerate(_ORDERS, 1)},
     "同級分超額篩選": "overflow",
 }
 # Every OCR-confusion workaround lives in this one table. All entries were observed on
@@ -304,10 +306,11 @@ OCR_CONFUSIONS = {
     # merged header cells are cut by the column grid, so labels arrive truncated
     "header_aliases": {
         "校系名": "name", "招生名": "quota", "超額": "overflow", "可力超": "overflow",
-        **{f"順序{n}": f"sieve{i}" for i, n in enumerate("一二三四五六", 1)},
+        **{f"順序{n}": f"sieve{i}" for i, n in enumerate(_ORDERS, 1)},
     },
     # the stylised 無 in the gender column is consistently read as 浦
     "no_gender": {"無", "浦", "海"},  # 海: v5 model, 113 台大
+    "gender": {"易": "男"},  # 113 臺灣藝術大學
     # the small asterisk in the overflow column is consistently read as 水 (米/×/x are look-alikes)
     # v5 model: ÷ (113/114 台大) and r (113 台大)
     "star": {"*", "＊", "水", "米", "×", "x", "÷", "r"},
@@ -316,7 +319,7 @@ OCR_CONFUSIONS = {
     # --- observed with the PP-OCRv5 model on the full 113 and 114 台大 (001) images ---
     # header text only (never data cells): 會 read as 曾; 115 runner (002, 004-009, 011): 數學A's A read as 合
     # 113: the 學 of 學測 read as 經
-    "header_text": {"社曾": "社會", "數學合": "數學A", "經測": "學測"},
+    "header_text": {"社曾": "社會", "數學合": "數學A", "經測": "學測", "數學a": "數學A", "數學b": "數學B"},
     # the 【】 of the group marker above a table are read as ( ) or [ ]
     "marker_open": "【([（",
     "marker_close": "】)]）",
@@ -325,10 +328,10 @@ OCR_CONFUSIONS = {
     # sieve cells: the 會 of 社會 read as 曾 or 盲, 數 as 敷, A and B in lower case, 觀 as its Japanese
     # form (applied to sieve-cell labels, not other data cells)
     "sieve_text": {"社曾": "社會", "社盲": "社會", "敷": "數", "數學a": "數學A", "數學b": "數學B", "數a": "數A", "數b": "數B",
-                   "観": "觀"},
+                   "観": "觀", "彩技法": "彩繪技法", "鑑宣": "鑑賞"},  # the last two: 113 臺灣藝術大學
     # 英聽 A read as 合
     "listening": {"合": "A"},
-    # a lone multiplier 5 read as u
+    # a lone multiplier or quota 5 read as u
     "multiplier_glyphs": {"u": "5"},
     # 歷 (歷史學系) read as the Japanese form 歴
     # ... and other Japanese or simplified forms of a traditional character (113 and 114 images)
@@ -339,6 +342,7 @@ OCR_CONFUSIONS = {
     # 電 as 霍, 會 as 曾 (會展), 癒 as 癫, 髮 as 鬆, 學 as 粤 (113 and 114 images of nine schools)
     "name_text": {
         "科經粤系": "科學學系",   # 113 中央大學
+        "體商": "體育",   # 113 臺灣師範大學
         "學土": "學士", "爵土": "爵士", "社曾": "社會", "曾計": "會計", "髮展": "發展", "開髮": "開發",
                   "休間": "休閒", "休聞": "休閒", "學繫": "學系", "光霍": "光電", "曾展": "會展", "療癫": "療癒",
                   "銀鬆": "銀髮", "科粤": "科學", "學位程": "學位學程"},
@@ -448,6 +452,22 @@ def _ocr_cell(gray: np.ndarray, y0: int, y1: int, x0: int, x1: int, ocr: OcrEngi
     text = normalize_text("".join(_recognize(ocr, ln, warnings) for ln in lines))
     # ink the engine could not read must never pass as an empty cell ("no requirement")
     return UNREADABLE if lines and not text else text
+
+
+def count_ones(text: str, gray: np.ndarray, y0: int, y1: int, x0: int, x1: int) -> str:
+    """A quota read as nothing but ones, with the ones counted on the image: 11 alone in a cell also
+    reads as 1, 111 or 1.1 (113 and 115 images of two schools)."""
+    if not re.fullmatch(r"[1Il|.]+", text):
+        return text
+    lines = cell_lines(gray, y0, y1, x0, x1)
+    if len(lines) != 1:
+        return text
+    ink = lines[0] < INK_DARK
+    edges = np.flatnonzero(np.diff(np.concatenate([[0], ink.any(axis=0).astype(np.int8), [0]])))
+    strokes = list(zip(edges[::2], edges[1::2]))
+    if not strokes or any(b - a > 0.7 * ink[:, a:b].any(axis=1).sum() for a, b in strokes):
+        return text  # not upright strokes: leave it to parse_quota
+    return "1" * len(strokes)
 
 
 def _ocr_halves(gray: np.ndarray, y0: int, y1: int, x0: int, x1: int, ocr: OcrEngine,
@@ -573,6 +593,7 @@ def _build_row(cells: list[str], mapping: dict[int, tuple[str, str]], school_cod
     if not re.fullmatch(r"\d{6}", code) or code[:3] != school_code:
         raise ValueError(f"bad code {code!r}")
     gender = base.get("gender", "")
+    gender = OCR_CONFUSIONS["gender"].get(gender, gender)
     if gender in OCR_CONFUSIONS["no_gender"] and gender != "無":
         log.warning("ocr glyph substitution in gender: %r -> '無'", gender)
     if gender and gender not in OCR_CONFUSIONS["no_gender"] and gender not in ("男", "女"):
@@ -582,7 +603,7 @@ def _build_row(cells: list[str], mapping: dict[int, tuple[str, str]], school_cod
         raise ValueError("empty name")
     quota = parse_quota(base["quota"])
     levels = []
-    for key in (f"sieve{n}" for n in range(1, 7)):
+    for key in (f"sieve{n}" for n in range(1, len(_ORDERS) + 1)):
         text = sieve_cells.get(key, "")
         level = parse_sieve_cell(text)
         if level is None and not _is_missing(text):
@@ -607,6 +628,91 @@ def _missing_core(mapping: dict[int, tuple[str, str]]) -> list[str]:
             if (block, s) not in present]
 
 
+def _line_crosses(gray: np.ndarray, y: int, x0: int, x1: int) -> bool:
+    """True when the grid line at y runs across the whole cell x0..x1."""
+    inner = gray[max(0, y - 2):y + 3, x0 + 4:x1 - 3] < LINE_DARK
+    return bool(inner.any(axis=0).mean() > 0.9)
+
+
+def _split_where_crossed(gray: np.ndarray, trows: list[tuple[int, int]], x0: int, x1: int) -> list[list[tuple[int, int]]]:
+    """The grid rows, joined where the line between them stops short of the column x0..x1."""
+    groups = [[trows[0]]]
+    for row in trows[1:]:
+        if _line_crosses(gray, row[0], x0, x1):
+            groups.append([row])
+        else:
+            groups[-1].append(row)
+    return groups
+
+
+def check_two_line_labels(levels: list[SieveLevel | None]) -> None:
+    """Raise ValueError when a screening step names a test that is neither a subject nor a skills test."""
+    for level in levels:
+        if level is not None and not level.subjects:
+            names = re.sub(r"[\d.]+$", "", level.label).strip("()").split("+")
+            if not all(n in SUBJECT_NAMES or n in TWO_LINE_SKILLS for n in names):
+                raise ValueError(f"unknown test in {level.label!r}")
+
+
+# What an art or PE table puts on the lower line of the subject columns.
+TWO_LINE_SKILLS = ("素描", "彩繪技法", "創意表現", "水墨書畫", "美術鑑賞", "體育百分等級")
+
+
+def _parse_two_line_table(gray: np.ndarray, cols: list[tuple[int, int]], groups: list[list[tuple[int, int]]],
+                          school_code: str, group: str, ocr: OcrEngine, result: SieveParseResult) -> None:
+    """Parse an art or PE table: every programme takes two lines. The code, name, quota and screening
+    cells span both; the subject columns hold the subject's value above the skills test's."""
+    def parts(rows: list[tuple[int, int]], col: tuple[int, int]) -> list[str]:
+        return [_ocr_cell(gray, g[0][0], g[-1][1], *col, ocr, result.warnings)
+                for g in _split_where_crossed(gray, rows, *col)]
+
+    head, *data = groups
+    header_texts, lower = [], {}
+    for i, col in enumerate(cols):
+        texts = parts(head, col)  # [block title], own label, [label of the lower line]
+        header_texts.append(texts[1] if len(texts) > 1 else texts[0])
+        if len(texts) > 2 and texts[2]:
+            lower[i] = texts[2]
+    mapping = map_headers(header_texts)
+    unknown = [t for t in lower.values() if t not in TWO_LINE_SKILLS and t != "英聽"]
+    if mapping is None or _missing_core(mapping) or unknown:
+        result.rows_skipped += len(data)
+        result.warnings.append(f"skip two-line table ({group}): {header_texts} {lower}")
+        return
+    result.groups.append(group)
+    listening = len(cols)  # a column of its own for what stands below 自然
+    mapping[listening] = ("thresholds", "英聽")
+    for rows in data:
+        cells = [""] * (listening + 1)
+        skills: dict[str, str] = {}
+        for i, col in enumerate(cols):
+            block, key = mapping[i]
+            upper, *rest = parts(rows, col)
+            cells[i] = upper
+            if (block, key) == ("base", "quota"):
+                cells[i] = count_ones(upper, gray, rows[0][0], rows[-1][1], *col)
+            if block == "base" and key == "overflow" and _is_star_blob(gray, rows[0][0], rows[-1][1], *col):
+                cells[i] = "*"
+            below = "".join(rest)
+            if _is_missing(below):
+                continue
+            if lower.get(i) == "英聽":
+                cells[listening] = below
+            else:  # a value under no label makes the row unreadable
+                skills[f"術科{lower.get(i, '')}{'檢定' if block == 'thresholds' else '倍率'}"] = below
+        log.debug("%s raw cells: %s %s", school_code, cells, skills)
+        try:
+            if any(k in ("術科檢定", "術科倍率") for k in skills):
+                raise ValueError("value below a subject without a skills test")
+            row = _build_row(cells, mapping, school_code, group)
+            check_two_line_labels(row.sieve)
+            row.extra.update(_skill_values(skills))
+            result.rows.append(row)
+        except ValueError as exc:
+            result.rows_skipped += 1
+            result.warnings.append(f"skip row ({exc}): {cells} {skills}")
+
+
 def _parse_table(gray: np.ndarray, table: Table, rows: list[tuple[int, int, bool]],
                  school_code: str, ocr: OcrEngine, result: SieveParseResult,
                  previous_group: str | None) -> str:
@@ -615,6 +721,10 @@ def _parse_table(gray: np.ndarray, table: Table, rows: list[tuple[int, int, bool
     cols = list(zip(xs, xs[1:]))
     trows = [(y0, y1) for y0, y1, g in rows if g and y0 >= table.y0 and y1 <= table.y1]
     group = _group_name(gray, table.above, ocr, result.warnings, previous_group)
+    groups = _split_where_crossed(gray, trows, *cols[0])
+    if len(groups) > 1 and any(len(g) > 1 for g in groups[1:]):
+        _parse_two_line_table(gray, cols, groups, school_code, group, ocr, result)
+        return group
     header_texts = [""] * len(cols)
     n_header = 0
     for y0, y1 in trows[:_MAX_HEADER_ROWS]:
@@ -636,6 +746,11 @@ def _parse_table(gray: np.ndarray, table: Table, rows: list[tuple[int, int, bool
     result.groups.append(group)
     stacked = {i: k for i, k in stacked_skills(header_texts).items()
                if mapping.get(i, ("", ""))[0] in ("thresholds", "multipliers")}
+    listening = len(cols)  # a music table writes the 英聽 grade below 自然
+    below_science = next((i for i, h in enumerate(header_texts)
+                          if mapping.get(i) == ("thresholds", "自然") and normalize_text(h).endswith("英聽")), None)
+    if below_science is not None:
+        mapping[listening] = ("thresholds", "英聽")
     for y0, y1 in trows[n_header:]:
         cells = [_ocr_cell(gray, y0, y1, x0, x1, ocr, result.warnings) for x0, x1 in cols]
         skills: dict[str, str] = {}
@@ -643,7 +758,12 @@ def _parse_table(gray: np.ndarray, table: Table, rows: list[tuple[int, int, bool
             cells[i], lower = _ocr_halves(gray, y0, y1, *cols[i], ocr, result.warnings)
             if not _is_missing(lower):
                 skills[f"術科{skill}{'檢定' if mapping[i][0] == 'thresholds' else '倍率'}"] = lower
+        if below_science is not None:
+            cells[below_science], grade = _ocr_halves(gray, y0, y1, *cols[below_science], ocr, result.warnings)
+            cells.append(grade)
         for i, (x0, x1) in enumerate(cols):
+            if mapping.get(i) == ("base", "quota"):
+                cells[i] = count_ones(cells[i], gray, y0, y1, x0, x1)
             if mapping.get(i) == ("base", "overflow") and _is_star_blob(gray, y0, y1, x0, x1):
                 cells[i] = "*"
         log.debug("%s raw cells: %s", school_code, cells)
