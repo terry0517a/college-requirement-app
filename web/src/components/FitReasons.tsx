@@ -54,6 +54,12 @@ export function reasonText(r: Reason, labels: Labels, locale: Locale = 'zh'): st
     const { sieveBelow, sieveEqual, sieveAbove } = labels.reasons
     return fill(margin < 0 ? sieveBelow : margin === 0 ? sieveEqual : sieveAbove, params)
   }
+  if (r.key === 'techMargin') {
+    const margin = Number(r.params.margin)
+    params.gap = String(Math.abs(margin))
+    const { techBelow, techEqual, techAbove } = labels.reasons
+    return fill(margin < 0 ? techBelow : margin === 0 ? techEqual : techAbove, params)
+  }
   return fill(labels.reasons[r.key], params)
 }
 

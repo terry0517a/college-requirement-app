@@ -1,17 +1,19 @@
 'use client'
 
 import { useState, useTransition } from 'react'
+import { useReady } from '@/lib/use-ready'
 
 type Labels = { delete: string; confirm: string; cancel: string; confirmHelp: string; deleting: string }
 
 /** Two-step delete: the first button only reveals the real one. */
 export default function DeleteCase({ action, t }: { action: () => Promise<void>; t: Labels }) {
+  const ready = useReady()
   const [asking, setAsking] = useState(false)
   const [pending, start] = useTransition()
   const btn = 'btn-ghost px-3 py-1.5 text-sm'
   if (!asking) {
     return (
-      <button type="button" className={btn} onClick={() => setAsking(true)}>
+      <button type="button" disabled={!ready} className={`waits ${btn}`} onClick={() => setAsking(true)}>
         {t.delete}
       </button>
     )

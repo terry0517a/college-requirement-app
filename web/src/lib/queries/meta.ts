@@ -49,6 +49,7 @@ export async function listSitemapSchools(limit: number): Promise<{ id: number; l
       union all select institution_id, fetched_at from cost
       union all select institution_id, fetched_at from strength
       union all select institution_id, fetched_at from institution_stat
+      union all select institution_id, fetched_at from tuition_standard
       union all select p.institution_id, r.fetched_at
         from admission_requirement r join program p on p.id = r.program_id
       union all select p.institution_id, a.fetched_at
@@ -63,7 +64,7 @@ export async function listSitemapSchools(limit: number): Promise<{ id: number; l
 
 export type Coverage = {
   /** Years held per route, ascending. Taiwan: year of entry. US: College Scorecard data year. */
-  years: Record<'twStandards' | 'twScreening' | 'twPlacement' | 'usAdmission' | 'usTuition', number[]>
+  years: Record<'twStandards' | 'twScreening' | 'twPlacement' | 'twStar' | 'twTech' | 'twTuition' | 'usAdmission' | 'usTuition', number[]>
   /** Schools that have a page. */
   schools: { tw: number; us: number }
   twPrograms: number
@@ -76,6 +77,10 @@ export async function getCoverage(): Promise<Coverage> {
       select 'twStandards' as kind, year from admission_requirement where pathway = 'tw_apply'
       union select 'twScreening', year from admission_stat where pathway = 'tw_apply'
       union select 'twPlacement', year from admission_stat where pathway = 'tw_distribution'
+      union select 'twStar', year from admission_stat where pathway = 'tw_star'
+      union select 'twTech', year from admission_requirement where pathway = 'tw_tech'
+      union select 'twTech', year from admission_stat where pathway = 'tw_tech'
+      union select 'twTuition', year from tuition_standard
       union select 'usAdmission', year from admission_stat where pathway = 'us_freshman'
       union select 'usTuition', c.year from cost c
         join institution i on i.id = c.institution_id where i.country_code = 'US'
@@ -92,6 +97,9 @@ export async function getCoverage(): Promise<Coverage> {
       twStandards: of('twStandards'),
       twScreening: of('twScreening'),
       twPlacement: of('twPlacement'),
+      twStar: of('twStar'),
+      twTech: of('twTech'),
+      twTuition: of('twTuition'),
       usAdmission: of('usAdmission'),
       usTuition: of('usTuition'),
     },
@@ -112,6 +120,8 @@ export async function latestFetchBySource(): Promise<Record<string, string>> {
       union all select source_id, max(fetched_at) from cost group by source_id
       union all select source_id, max(fetched_at) from strength group by source_id
       union all select source_id, max(fetched_at) from institution_stat group by source_id
+      union all select source_id, max(fetched_at) from tuition_standard group by source_id
+      union all select place_source_id, max(place_fetched_at) from institution where place_source_id is not null group by 1
     ) f on f.source_id = s.id
     group by s.code`
   return Object.fromEntries(rows.map((r) => [r.code, iso(r.at)]))

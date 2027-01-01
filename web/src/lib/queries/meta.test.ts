@@ -52,15 +52,18 @@ test('coverage: years per route and how many schools have a page', async () => {
     twStandards: [2024, 2025, 2026],
     twScreening: [2024, 2025, 2026],
     twPlacement: [2023, 2024, 2025, 2026],
+    twStar: [2026],
+    twTech: [2025, 2026],
+    twTuition: [2024, 2025],
     usAdmission: [2022, 2023, 2024],
     usTuition: [2022, 2023, 2024],
   })
   expect(c.schools).toEqual({ tw: 27, us: 2 })
-  expect(c.twPrograms).toBe(29)
+  expect(c.twPrograms).toBe(30)
 })
 
 test('newest fetch date per source', async () => {
   const d = await latestFetchBySource()
   expect(d.scorecard).toBe('2026-10-30T03:00:00.000Z')
-  expect(Object.keys(d).sort()).toEqual(['cac', 'hipo', 'openalex', 'scorecard', 'uac'])
+  expect(Object.keys(d).sort()).toEqual(['cac', 'hipo', 'jctv', 'moe', 'openalex', 'scorecard', 'uac'])
 })

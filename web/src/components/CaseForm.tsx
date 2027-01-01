@@ -20,6 +20,7 @@ import { displayName } from '@/lib/names'
 import { GSAT_SUBJECTS, parseProfile, type Profile } from '@/lib/profile/schema'
 import { snapshotProfile, subscribeProfile } from '@/lib/profile/store'
 import type { CaseTarget } from '@/lib/queries/case-targets'
+import { useReady } from '@/lib/use-ready'
 
 type T = Dictionary['caseForm']
 type C = Dictionary['cases']
@@ -125,6 +126,7 @@ function CaseFormBody({ locale, t, c, onDone }: Props & { onDone: () => void }) 
   const [query, setQuery] = useState('')
   const [target, setTarget] = useState<CaseTarget | null>(null)
   const [options, setOptions] = useState<CaseTarget[]>([])
+  const ready = useReady()
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(-1)
   const [search, setSearch] = useState<'idle' | 'loading' | 'none' | 'error'>('idle')
@@ -382,205 +384,207 @@ function CaseFormBody({ locale, t, c, onDone }: Props & { onDone: () => void }) 
   }
 
   return (
-    <form method="post" onSubmit={onSubmit} noValidate className="space-y-5">
-      {state.status === 'unavailable' && (
-        <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800">
-          {t.unavailable}
-        </div>
-      )}
-      {errors.length > 0 && (
-        <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800">
-          <p className="font-medium">{t.errorSummary}</p>
-          <ul className="list-disc pl-5">
-            {errors.map((x, i) => {
-              const label = fieldLabel(x.field)
-              return <li key={i}>{label ? `${label}${t.labelSep}${message(x.code)}` : message(x.code)}</li>
-            })}
-          </ul>
-        </div>
-      )}
-
-      <div className="relative">
-        <RequiredLabel htmlFor="cf-school" label={t.school} mark={t.required} />
-        <input
-          id="cf-school"
-          type="text"
-          required
-          role="combobox"
-          autoComplete="off"
-          aria-autocomplete="list"
-          aria-expanded={open}
-          aria-controls="cf-school-list"
-          aria-activedescendant={open && active >= 0 ? `cf-opt-${active}` : undefined}
-          aria-describedby={['cf-school-hint', errorsFor('institutionId').length ? errId('institutionId') : null].filter(Boolean).join(' ')}
-          aria-invalid={errorsFor('institutionId').length > 0 || undefined}
-          placeholder={t.schoolPlaceholder}
-          className={input}
-          value={query}
-          onChange={(e) => onQuery(e.target.value)}
-          onKeyDown={onKey}
-          onBlur={() => setOpen(false)}
-          onFocus={() => setOpen(options.length > 0)}
-        />
-        <input type="hidden" name="institutionId" value={target?.institutionId ?? ''} />
-        <p id="cf-school-hint" className="mt-1 text-xs text-subtle">{t.schoolHint}</p>
-        <p aria-live="polite" className="text-xs text-subtle">
-          {search === 'loading' ? t.schoolSearching : search === 'none' ? t.schoolNone : search === 'error' ? t.schoolError : ''}
-        </p>
-        {open && (
-          <ul
-            id="cf-school-list"
-            role="listbox"
-            aria-label={t.school}
-            className="absolute z-10 mt-1 max-h-72 w-full overflow-auto rounded-lg border border-line bg-surface shadow"
-          >
-            {options.map((o, i) => {
-              const main = name(o)
-              const other = locale === 'zh' ? o.nameEn : o.nameZh
-              return (
-                <li
-                  key={o.institutionId}
-                  id={`cf-opt-${i}`}
-                  role="option"
-                  aria-selected={i === active}
-                  className={`cursor-pointer px-2 py-1.5 ${i === active ? 'bg-blue-50' : ''}`}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => choose(o)}
-                >
-                  {main}
-                  {other && other !== main && <span className="ml-2 text-xs text-subtle">{other}</span>}
-                </li>
-              )
-            })}
-          </ul>
+    <form method="post" onSubmit={onSubmit} noValidate>
+      <fieldset disabled={!ready} className="waits min-w-0 space-y-5">
+        {state.status === 'unavailable' && (
+          <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800">
+            {t.unavailable}
+          </div>
         )}
-        {fieldErrors('institutionId')}
-      </div>
+        {errors.length > 0 && (
+          <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800">
+            <p className="font-medium">{t.errorSummary}</p>
+            <ul className="list-disc pl-5">
+              {errors.map((x, i) => {
+                const label = fieldLabel(x.field)
+                return <li key={i}>{label ? `${label}${t.labelSep}${message(x.code)}` : message(x.code)}</li>
+              })}
+            </ul>
+          </div>
+        )}
 
-      {hasPrograms && target && (
-        <div>
-          <RequiredLabel htmlFor="cf-programId" label={t.program} mark={t.required} />
-          <select id="cf-programId" name="programId" required className={input} value={v.programId} onChange={set('programId')} {...errAttrs('programId')}>
-            <option value="">{t.programChoose}</option>
-            {target.programs.map((p) => (
-              <option key={p.id} value={p.id}>{name(p)}</option>
-            ))}
-          </select>
-          {fieldErrors('programId')}
-        </div>
-      )}
-      {target && !hasPrograms && (
-        <div>
-          <label htmlFor="cf-majorText" className="block text-sm font-medium">{majorLabel}</label>
-          <input id="cf-majorText" name="majorText" className={input} value={v.majorText} onChange={set('majorText')} {...errAttrs('majorText')} />
-          {fieldErrors('majorText')}
-        </div>
-      )}
-
-      <div className="grid gap-4 sm:grid-cols-3">
-        <div>
-          <RequiredLabel htmlFor="cf-applyYear" label={t.applyYear} mark={t.required} />
-          <select
-            id="cf-applyYear"
-            name="applyYear"
+        <div className="relative">
+          <RequiredLabel htmlFor="cf-school" label={t.school} mark={t.required} />
+          <input
+            id="cf-school"
+            type="text"
             required
+            role="combobox"
+            autoComplete="off"
+            aria-autocomplete="list"
+            aria-expanded={open}
+            aria-controls="cf-school-list"
+            aria-activedescendant={open && active >= 0 ? `cf-opt-${active}` : undefined}
+            aria-describedby={['cf-school-hint', errorsFor('institutionId').length ? errId('institutionId') : null].filter(Boolean).join(' ')}
+            aria-invalid={errorsFor('institutionId').length > 0 || undefined}
+            placeholder={t.schoolPlaceholder}
             className={input}
-            value={v.applyYear}
-            onChange={set('applyYear')}
-            disabled={!country}
-            aria-describedby={['cf-year-hint', errorsFor('applyYear').length ? errId('applyYear') : null].filter(Boolean).join(' ')}
-            aria-invalid={errorsFor('applyYear').length > 0 || undefined}
-          >
-            <option value="">{country ? t.choose : t.pickSchoolFirst}</option>
-            {country && yearOptions(country).map((y) => (
-              <option key={y} value={y}>{y}</option>
-            ))}
-          </select>
-          <p id="cf-year-hint" className="mt-1 text-xs text-subtle">{country === 'US' ? t.yearUsHint : t.yearTwHint}</p>
-          {fieldErrors('applyYear')}
-        </div>
-        <div>
-          <RequiredLabel htmlFor="cf-channel" label={t.channel} mark={t.required} />
-          <select id="cf-channel" name="channel" required className={input} value={v.channel} onChange={set('channel')} disabled={!country} {...errAttrs('channel')}>
-            <option value="">{country ? t.choose : t.pickSchoolFirst}</option>
-            {channels.map((ch) => (
-              <option key={ch} value={ch}>{c.channels[ch]}</option>
-            ))}
-          </select>
-          {fieldErrors('channel')}
-        </div>
-        <div>
-          <RequiredLabel htmlFor="cf-result" label={t.result} mark={t.required} />
-          <select id="cf-result" name="result" required className={input} value={v.result} onChange={set('result')} {...errAttrs('result')}>
-            <option value="">{t.choose}</option>
-            <option value="admitted">{v.channel === 'tw_apply' ? c.resultPrimary : c.results.admitted}</option>
-            <option value="waitlisted">{c.results.waitlisted}</option>
-            <option value="rejected">{c.results.rejected}</option>
-          </select>
-          {fieldErrors('result')}
-        </div>
-      </div>
-
-      {country && (
-        <fieldset className="space-y-3 card p-4">
-          <legend className="px-1 text-sm font-medium">{t.scoresTitle}</legend>
-          {canImport && (
-            <div>
-              <button
-                type="button"
-                className={btn}
-                onClick={() => {
-                  if (profile) setScores((o) => ({ ...o, ...profileScores(profile) }))
-                  setImported(true)
-                }}
-              >
-                {t.importProfile}
-              </button>
-              {imported && <p className="text-xs text-subtle">{t.imported}</p>}
-            </div>
+            value={query}
+            onChange={(e) => onQuery(e.target.value)}
+            onKeyDown={onKey}
+            onBlur={() => setOpen(false)}
+            onFocus={() => setOpen(options.length > 0)}
+          />
+          <input type="hidden" name="institutionId" value={target?.institutionId ?? ''} />
+          <p id="cf-school-hint" className="mt-1 text-xs text-subtle">{t.schoolHint}</p>
+          <p aria-live="polite" className="text-xs text-subtle">
+            {search === 'loading' ? t.schoolSearching : search === 'none' ? t.schoolNone : search === 'error' ? t.schoolError : ''}
+          </p>
+          {open && (
+            <ul
+              id="cf-school-list"
+              role="listbox"
+              aria-label={t.school}
+              className="absolute z-10 mt-1 max-h-72 w-full overflow-auto rounded-lg border border-line bg-surface shadow"
+            >
+              {options.map((o, i) => {
+                const main = name(o)
+                const other = locale === 'zh' ? o.nameEn : o.nameZh
+                return (
+                  <li
+                    key={o.institutionId}
+                    id={`cf-opt-${i}`}
+                    role="option"
+                    aria-selected={i === active}
+                    className={`cursor-pointer px-2 py-1.5 ${i === active ? 'bg-blue-50' : ''}`}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => choose(o)}
+                  >
+                    {main}
+                    {other && other !== main && <span className="ml-2 text-xs text-subtle">{other}</span>}
+                  </li>
+                )
+              })}
+            </ul>
           )}
-          {country === 'TW' ? (
-            <>
-              <p className="text-sm">{t.gsat}</p>
-              <div className="flex flex-wrap gap-3">
-                {GSAT_SUBJECTS.map((s) => scoreInput(`gsat.${s}`, subjectLabel(s), {}))}
+          {fieldErrors('institutionId')}
+        </div>
+
+        {hasPrograms && target && (
+          <div>
+            <RequiredLabel htmlFor="cf-programId" label={t.program} mark={t.required} />
+            <select id="cf-programId" name="programId" required className={input} value={v.programId} onChange={set('programId')} {...errAttrs('programId')}>
+              <option value="">{t.programChoose}</option>
+              {target.programs.map((p) => (
+                <option key={p.id} value={p.id}>{name(p)}</option>
+              ))}
+            </select>
+            {fieldErrors('programId')}
+          </div>
+        )}
+        {target && !hasPrograms && (
+          <div>
+            <label htmlFor="cf-majorText" className="block text-sm font-medium">{majorLabel}</label>
+            <input id="cf-majorText" name="majorText" className={input} value={v.majorText} onChange={set('majorText')} {...errAttrs('majorText')} />
+            {fieldErrors('majorText')}
+          </div>
+        )}
+
+        <div className="grid gap-4 sm:grid-cols-3">
+          <div>
+            <RequiredLabel htmlFor="cf-applyYear" label={t.applyYear} mark={t.required} />
+            <select
+              id="cf-applyYear"
+              name="applyYear"
+              required
+              className={input}
+              value={v.applyYear}
+              onChange={set('applyYear')}
+              disabled={!country}
+              aria-describedby={['cf-year-hint', errorsFor('applyYear').length ? errId('applyYear') : null].filter(Boolean).join(' ')}
+              aria-invalid={errorsFor('applyYear').length > 0 || undefined}
+            >
+              <option value="">{country ? t.choose : t.pickSchoolFirst}</option>
+              {country && yearOptions(country).map((y) => (
+                <option key={y} value={y}>{y}</option>
+              ))}
+            </select>
+            <p id="cf-year-hint" className="mt-1 text-xs text-subtle">{country === 'US' ? t.yearUsHint : t.yearTwHint}</p>
+            {fieldErrors('applyYear')}
+          </div>
+          <div>
+            <RequiredLabel htmlFor="cf-channel" label={t.channel} mark={t.required} />
+            <select id="cf-channel" name="channel" required className={input} value={v.channel} onChange={set('channel')} disabled={!country} {...errAttrs('channel')}>
+              <option value="">{country ? t.choose : t.pickSchoolFirst}</option>
+              {channels.map((ch) => (
+                <option key={ch} value={ch}>{c.channels[ch]}</option>
+              ))}
+            </select>
+            {fieldErrors('channel')}
+          </div>
+          <div>
+            <RequiredLabel htmlFor="cf-result" label={t.result} mark={t.required} />
+            <select id="cf-result" name="result" required className={input} value={v.result} onChange={set('result')} {...errAttrs('result')}>
+              <option value="">{t.choose}</option>
+              <option value="admitted">{v.channel === 'tw_apply' ? c.resultPrimary : c.results.admitted}</option>
+              <option value="waitlisted">{c.results.waitlisted}</option>
+              <option value="rejected">{c.results.rejected}</option>
+            </select>
+            {fieldErrors('result')}
+          </div>
+        </div>
+
+        {country && (
+          <fieldset className="space-y-3 card p-4">
+            <legend className="px-1 text-sm font-medium">{t.scoresTitle}</legend>
+            {canImport && (
+              <div>
+                <button
+                  type="button"
+                  className={btn}
+                  onClick={() => {
+                    if (profile) setScores((o) => ({ ...o, ...profileScores(profile) }))
+                    setImported(true)
+                  }}
+                >
+                  {t.importProfile}
+                </button>
+                {imported && <p className="text-xs text-subtle">{t.imported}</p>}
               </div>
-              {v.channel === 'tw_star' && scoreInput('schoolRankPct', t.schoolRankPct, {})}
-              {v.channel === 'tw_exam' && (
-                <>
-                  <p className="text-sm">{t.ast}</p>
-                  <div className="flex flex-wrap gap-3">
-                    {AST_SUBJECTS.map((s) => scoreInput(`ast.${s}`, subjectLabel(s), {}))}
-                  </div>
-                </>
-              )}
-            </>
-          ) : (
-            <div className="flex flex-wrap gap-3">
-              {scoreInput('sat', t.sat, {})}
-              {scoreInput('act', t.act, {})}
-              {scoreInput('gpa', t.gpa, {})}
-            </div>
-          )}
-        </fieldset>
-      )}
+            )}
+            {country === 'TW' ? (
+              <>
+                <p className="text-sm">{t.gsat}</p>
+                <div className="flex flex-wrap gap-3">
+                  {GSAT_SUBJECTS.map((s) => scoreInput(`gsat.${s}`, subjectLabel(s), {}))}
+                </div>
+                {v.channel === 'tw_star' && scoreInput('schoolRankPct', t.schoolRankPct, {})}
+                {v.channel === 'tw_exam' && (
+                  <>
+                    <p className="text-sm">{t.ast}</p>
+                    <div className="flex flex-wrap gap-3">
+                      {AST_SUBJECTS.map((s) => scoreInput(`ast.${s}`, subjectLabel(s), {}))}
+                    </div>
+                  </>
+                )}
+              </>
+            ) : (
+              <div className="flex flex-wrap gap-3">
+                {scoreInput('sat', t.sat, {})}
+                {scoreInput('act', t.act, {})}
+                {scoreInput('gpa', t.gpa, {})}
+              </div>
+            )}
+          </fieldset>
+        )}
 
-      <p className="text-sm text-subtle">{t.needOne}</p>
-      {textArea('projectsText', t.projects, CASE_LIMITS.projects, 3)}
-      {textArea('experiencesText', t.experiences, CASE_LIMITS.experiences, 3)}
-      {textArea('story', t.story, CASE_LIMITS.story, 8)}
+        <p className="text-sm text-subtle">{t.needOne}</p>
+        {textArea('projectsText', t.projects, CASE_LIMITS.projects, 3)}
+        {textArea('experiencesText', t.experiences, CASE_LIMITS.experiences, 3)}
+        {textArea('story', t.story, CASE_LIMITS.story, 8)}
 
-      {/* Trap for bots: people never see or reach it. */}
-      <div aria-hidden="true" className="absolute -left-[9999px] h-px w-px overflow-hidden">
-        <label htmlFor="cf-website">{t.website}</label>
-        <input id="cf-website" type="text" name="website" tabIndex={-1} autoComplete="off" defaultValue="" />
-      </div>
+        {/* Trap for bots: people never see or reach it. */}
+        <div aria-hidden="true" className="absolute -left-[9999px] h-px w-px overflow-hidden">
+          <label htmlFor="cf-website">{t.website}</label>
+          <input id="cf-website" type="text" name="website" tabIndex={-1} autoComplete="off" defaultValue="" />
+        </div>
 
-      <p className="rounded-lg border border-line bg-amber-50 p-3 text-sm">{t.reminder}</p>
-      <p className="text-sm text-subtle">{t.beforeSend}</p>
-      <button type="submit" disabled={pending} className="btn-primary disabled:opacity-60">
-        {pending ? t.submitting : t.submit}
-      </button>
+        <p className="rounded-lg border border-line bg-amber-50 p-3 text-sm">{t.reminder}</p>
+        <p className="text-sm text-subtle">{t.beforeSend}</p>
+        <button type="submit" disabled={pending} className="btn-primary disabled:opacity-60">
+          {pending ? t.submitting : t.submit}
+        </button>
+      </fieldset>
     </form>
   )
 }

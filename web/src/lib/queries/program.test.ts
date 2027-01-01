@@ -21,7 +21,17 @@ test('partial TW data', async () => {
   expect(h.twSieve).toEqual([])
   expect(h.twDistribution).toEqual([])
   const a = (await getProgram(201))!
-  expect([a.twApply, a.twSieve, a.twDistribution]).toEqual([[], [], []])
+  expect([a.twApply, a.twSieve, a.twDistribution, a.twStar]).toEqual([[], [], [], []])
+  expect(a.twTech).toEqual({ rules: [], results: [] })
+})
+test('star programme and technical university application', async () => {
+  const h = (await getProgram(103))!
+  expect(h.twStar).toHaveLength(1)
+  expect(h.twStar[0]).toMatchObject({ year: 2026, admittedCount: 15, source: { name: '大學甄選入學委員會' }, detail: { quota: 15, counts: 'admitted' } })
+  const t = (await getProgram(202))!
+  expect(t.twTech.rules[0]).toMatchObject({ year: 2026, requirement: { weights: { 英文: 1, 數學A: 1 } } })
+  expect(t.twTech.results.map((r) => [r.year, r.minScore, r.apcs])).toEqual([[2026, 80, { level: 7, score: 62.67 }], [2025, 76.67, null]])
+  expect(t.outdatedYears).toBeNull()
 })
 test('US CIP program uses school-level data', async () => {
   const p = (await getProgram(1002))!
@@ -64,10 +74,10 @@ describe('siblings and discontinued names', () => {
 
   test('siblings come from the same school, with the blocks each one has', async () => {
     expect((await getProgram(102))!.siblings).toEqual([
-      { id: 8101, nameZh: '醫學系(公費)', apply: true, sieve: false, distribution: false },
+      { id: 8101, nameZh: '醫學系(公費)', nameEn: null, apply: true, sieve: false, distribution: false, tech: false, star: false },
     ])
     expect((await getProgram(8101))!.siblings).toEqual([
-      { id: 102, nameZh: '醫學系', apply: false, sieve: false, distribution: true },
+      { id: 102, nameZh: '醫學系', nameEn: null, apply: false, sieve: false, distribution: true, tech: false, star: false },
     ])
     expect((await getProgram(101))!.siblings).toEqual([])
     expect((await getProgram(1002))!.siblings).toEqual([])

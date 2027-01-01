@@ -6,6 +6,7 @@ import type { Locale } from '@/i18n/config'
 import type { Dictionary } from '@/i18n/dictionaries'
 import { displayName } from '@/lib/names'
 import { matchPrograms } from '@/lib/program-filter'
+import { useReady } from '@/lib/use-ready'
 
 export type ProgramRow = {
   id: number
@@ -16,18 +17,36 @@ export type ProgramRow = {
   hasApply: boolean
   hasSieve: boolean
   distribution: { year: number; minScore: number | null } | null
+  hasTech: boolean
+  tech: { year: number; minScore: number } | null
+  hasStar: boolean
   oldOnly: boolean
 }
 
 type Labels = Pick<
   Dictionary['school'],
   | 'programName' | 'field' | 'badgeApply' | 'badgeSieve' | 'badgeDistribution' | 'markApply' | 'markSieve'
-  | 'markDistribution' | 'has' | 'hasNot' | 'programsCaption' | 'filterLabel' | 'filterPlaceholder' | 'filterCount'
+  | 'markDistribution' | 'badgeTech' | 'badgeStar' | 'markTech' | 'markStar' | 'has' | 'hasNot' | 'programsCaption' | 'filterLabel' | 'filterPlaceholder' | 'filterCount'
   | 'filterNone' | 'filterClear' | 'allFields' | 'otherField' | 'oldTitle' | 'oldNote'
 >
 
 /** Below this a list is read at a glance and needs no filter. */
 const FILTER_FROM = 10
+
+const score = (x: { year: number; minScore: number | null } | null) => (x && x.minScore !== null ? `${x.minScore} (${x.year})` : null)
+type Route = {
+  head: 'badgeApply' | 'badgeSieve' | 'badgeTech' | 'badgeStar' | 'badgeDistribution'
+  mark: 'markApply' | 'markSieve' | 'markTech' | 'markStar' | 'markDistribution'
+  on: (p: ProgramRow) => boolean
+  value?: (p: ProgramRow) => string | null
+}
+const ROUTES: Route[] = [
+  { head: 'badgeApply', mark: 'markApply', on: (p) => p.hasApply },
+  { head: 'badgeSieve', mark: 'markSieve', on: (p) => p.hasSieve },
+  { head: 'badgeTech', mark: 'markTech', on: (p) => p.hasTech, value: (p) => score(p.tech) },
+  { head: 'badgeStar', mark: 'markStar', on: (p) => p.hasStar },
+  { head: 'badgeDistribution', mark: 'markDistribution', on: (p) => p.distribution !== null, value: (p) => score(p.distribution) },
+]
 const NO_FIELD = 'none'
 const codeOf = (p: ProgramRow) => p.field?.code ?? NO_FIELD
 
@@ -43,9 +62,12 @@ export default function ProgramList({
   labels: Labels
   noData: string
 }) {
+  const ready = useReady()
   const [text, setText] = useState('')
   const [field, setField] = useState<string | null>(null)
 
+  // Technical universities and the others admit by different routes: only those in use get a column.
+  const routes = ROUTES.filter((r) => rows.some(r.on))
   const current = rows.filter((p) => !p.oldOnly)
   const old = rows.filter((p) => p.oldOnly)
   const inField = (list: ProgramRow[]) => (field === null ? list : list.filter((p) => codeOf(p) === field))
@@ -75,7 +97,7 @@ export default function ProgramList({
   return (
     <div className="space-y-4">
       {rows.length >= FILTER_FROM && (
-        <div className="space-y-3" data-program-filter="">
+        <fieldset disabled={!ready} className="waits min-w-0 space-y-3" data-program-filter="">
           {/* The filter needs JavaScript; without it the full list below is all there is. */}
           <noscript>
             <style>{'[data-program-filter]{display:none}'}</style>
@@ -101,9 +123,9 @@ export default function ProgramList({
           <p role="status" className="text-sm text-subtle">
             {t.filterCount.replace('{n}', String(shown.length)).replace('{total}', String(current.length))}
           </p>
-        </div>
+        </fieldset>
       )}
-      {shown.length > 0 && <ProgramTable rows={shown} caption={t.programsCaption} locale={locale} labels={t} noData={noData} />}
+      {shown.length > 0 && <ProgramTable rows={shown} routes={routes} caption={t.programsCaption} locale={locale} labels={t} noData={noData} />}
       {shown.length === 0 && !onlyOldMatches && (
         <p className="text-sm text-subtle">
           {t.filterNone}{' '}
@@ -121,6 +143,7 @@ export default function ProgramList({
           <p className="pt-1 pb-3 text-subtle">{t.oldNote}</p>
           <ProgramTable
             rows={oldShown}
+            routes={routes}
             caption={t.oldTitle.replace('{n}', String(oldShown.length))}
             locale={locale}
             labels={t}
@@ -141,12 +164,14 @@ const th =
  */
 function ProgramTable({
   rows,
+  routes,
   caption,
   locale,
   labels: t,
   noData,
 }: {
   rows: ProgramRow[]
+  routes: Route[]
   caption: string
   locale: Locale
   labels: Labels
@@ -157,7 +182,7 @@ function ProgramTable({
       <caption className="sr-only">{caption}</caption>
       <thead role="rowgroup" className="sr-only sm:not-sr-only sm:table-header-group">
         <tr role="row">
-          {[t.programName, t.field, t.badgeApply, t.badgeSieve, t.badgeDistribution].map((label) => (
+          {[t.programName, t.field, ...routes.map((r) => t[r.head])].map((label) => (
             <th key={label} role="columnheader" scope="col" className={th}>
               {label}
             </th>
@@ -166,7 +191,7 @@ function ProgramTable({
       </thead>
       <tbody role="rowgroup" className="block sm:table-row-group">
         {rows.map((p) => {
-          const none = !p.hasApply && !p.hasSieve && !p.distribution
+          const none = !routes.some((r) => r.on(p))
           return (
             <tr key={p.id} role="row" className="flex flex-wrap gap-x-3 border-b border-line py-2.5 sm:table-row sm:py-0">
               <th
@@ -177,24 +202,25 @@ function ProgramTable({
                 <Link href={`/${locale}/programs/${p.id}`} prefetch={false} className="text-brand hover:underline">
                   {displayName(locale, p.nameZh, p.nameEn)}
                 </Link>
+                {locale === 'en' && p.nameEn && p.nameZh && (
+                  <span lang="zh-Hant" className="block text-xs text-subtle">
+                    {p.nameZh}
+                  </span>
+                )}
               </th>
               <td role="cell" className="w-full pt-0.5 pb-1 text-xs text-subtle sm:w-auto sm:px-3 sm:py-2.5 sm:text-sm sm:text-ink">
                 {p.field?.label ?? <span aria-hidden="true" className="max-sm:hidden">—</span>}
               </td>
               {none ? (
-                <td role="cell" colSpan={3} className="text-xs text-subtle sm:px-3 sm:py-2.5 sm:text-sm">
+                <td role="cell" colSpan={routes.length || undefined} className="text-xs text-subtle sm:px-3 sm:py-2.5 sm:text-sm">
                   {noData}
                 </td>
               ) : (
-                <>
-                  <Mark on={p.hasApply} label={t.markApply} labels={t} />
-                  <Mark on={p.hasSieve} label={t.markSieve} labels={t} />
-                  <Mark on={p.distribution !== null} label={t.markDistribution} labels={t}>
-                    {p.distribution && p.distribution.minScore !== null
-                      ? `${p.distribution.minScore} (${p.distribution.year})`
-                      : null}
+                routes.map((r) => (
+                  <Mark key={r.head} on={r.on(p)} label={t[r.mark]} labels={t}>
+                    {r.value?.(p)}
                   </Mark>
-                </>
+                ))
               )}
             </tr>
           )

@@ -1,4 +1,4 @@
-import { extraEntries, isPointScore, isRunTogether, maxWeightedScore, multiplierEntries, otherScreens, thresholdEntries, twTerms } from './tw-terms'
+import { extraEntries, inSubjectOrder, isPointScore, isRunTogether, maxWeightedScore, multiplierEntries, otherScreens, starItem, thresholdEntries, twTerms } from './tw-terms'
 
 test('zh keeps the official wording', () => {
   const t = twTerms('zh')
@@ -103,4 +103,18 @@ test('other screens: APCS and a skills test, once each, only where something is 
   // "?" is ink the reader could not make out: something is asked for there.
   expect(of({ APCS實作: '?' })).toEqual(['APCS'])
   expect(of({ APCS識讀: '', APCS實作: '--', 術科主修檢定: '－－', 主修樂器: '鋼琴', '': 'x' })).toEqual([])
+})
+
+test('star programme items: as printed in Chinese, explained in English', () => {
+  expect(starItem('學測國英數A自', 'zh')).toBe('學測國英數A自')
+  expect(starItem('在校學業', 'en')).toBe('School rank, all courses (在校學業)')
+  expect(starItem('學測數A', 'en')).toBe('GSAT Math A (學測數A)')
+  expect(starItem('學測國英數A自', 'en')).toBe('GSAT Chinese + English + Math A + Science (學測國英數A自)')
+  expect(starItem('地科學業', 'en')).toBe('School rank, Earth Science (地科學業)')
+  expect(starItem('術科素描', 'en')).toBe('Skills test (術科素描)')
+  expect(starItem('其他', 'en')).toBe('其他')
+})
+
+test('subjects are listed in the exam\'s own order', () => {
+  expect(inSubjectOrder([['自然', 1], ['其他', 2], ['數學A', 3], ['國文', 4]]).map(([s]) => s)).toEqual(['國文', '數學A', '自然', '其他'])
 })

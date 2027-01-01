@@ -6,7 +6,7 @@ import { hasLocale, type Locale } from '@/i18n/config'
 import { getDictionary, type Dictionary } from '@/i18n/dictionaries'
 import { parseCompareIds } from '@/lib/compare-params'
 import { getCompareItemsCached } from '@/lib/data'
-import { formatDate, formatEntryYear, formatMoney, formatPercent, formatRange, listSep } from '@/lib/format'
+import { formatDate, formatEntryYear, formatMoney, formatPercent, formatRange, formatTwd, listSep } from '@/lib/format'
 import { displayName } from '@/lib/names'
 import { strengthFieldLabel } from '@/lib/strength-labels'
 import { groupSources, stepSubjects, type SourceGroup } from '@/lib/compare-view'
@@ -141,6 +141,22 @@ function CompareTable({ items, locale, dict }: { items: CompareItem[]; locale: L
             </>
           )
         }
+        if (r.kind === 'tw_tech') {
+          return (
+            <>
+              <p className="text-xs text-subtle">
+                {formatEntryYear(r.year, locale)}
+                {dict.fit.summarySep}
+                {dict.program.blockTech}
+              </p>
+              <p>
+                {dict.program.techMin}
+                {sep}
+                <Whole>{r.minScore}</Whole>
+              </p>
+            </>
+          )
+        }
         return (
           <>
             <p className="text-xs text-subtle">{r.year}</p>
@@ -183,6 +199,19 @@ function CompareTable({ items, locale, dict }: { items: CompareItem[]; locale: L
     {
       label: t.tuition,
       render: (i) => {
+        const f = i.twTuition
+        if (f) {
+          return (
+            <>
+              <p className="text-xs text-subtle">{t.tuitionSemester.replace('{year}', formatEntryYear(f.year, locale))}</p>
+              <p>
+                {/* may break after 新臺幣: two columns on a small phone are narrower than the whole amount */}
+                {formatTwd(f.min, locale)}
+                {f.max > f.min && ` – ${formatTwd(f.max, locale)}`}
+              </p>
+            </>
+          )
+        }
         const c = i.tuition
         if (!c || (c.local === null && c.outOfState === null)) return <Dash />
         return (

@@ -1,6 +1,6 @@
 import type { GsatSubject } from '@/lib/profile/schema'
 
-export const TW_CHANNELS = ['tw_apply', 'tw_star', 'tw_exam', 'tw_other'] as const
+export const TW_CHANNELS = ['tw_apply', 'tw_star', 'tw_tech', 'tw_exam', 'tw_other'] as const
 export const US_CHANNELS = ['us_ed', 'us_ea', 'us_rd', 'us_rolling', 'us_transfer', 'us_other'] as const
 export type Channel = (typeof TW_CHANNELS)[number] | (typeof US_CHANNELS)[number]
 export type CaseResult = 'admitted' | 'waitlisted' | 'rejected'

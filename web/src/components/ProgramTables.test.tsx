@@ -6,6 +6,8 @@ import Glossary from './Glossary'
 import SiblingPrograms, { SiblingHint } from './SiblingPrograms'
 import SieveTable from './SieveTable'
 import SourceLine from './SourceLine'
+import TwStar from './TwStar'
+import { TechResults, TechRules } from './TwTech'
 import en from '@/i18n/en.json'
 import zh from '@/i18n/zh.json'
 import type { Dictionary } from '@/i18n/dictionaries'
@@ -77,8 +79,8 @@ test('one source line with a link per year and the newest date', () => {
 })
 
 const siblings = [
-  { id: 2, nameZh: '醫學系(公費)', apply: true, sieve: true, distribution: false },
-  { id: 3, nameZh: '醫學系(自費)', apply: false, sieve: false, distribution: true },
+  { id: 2, nameZh: '醫學系(公費)', nameEn: null, apply: true, sieve: true, distribution: false, tech: false, star: false },
+  { id: 3, nameZh: '醫學系(自費)', nameEn: null, apply: false, sieve: false, distribution: true, tech: false, star: false },
 ]
 
 test('sibling list marks what each programme has', () => {
@@ -87,6 +89,11 @@ test('sibling list marks what each programme has', () => {
   expect(screen.getByRole('link', { name: '醫學系(自費)' }).getAttribute('href')).toBe('/zh/programs/3')
   expect(within(item).getByText(/分發分數/).textContent).toBe('有分發分數')
   expect(within(item).getByText(/篩選結果/).textContent).toBe('沒有篩選結果')
+  // the other routes are only marked where a sibling uses them
+  expect(text()).not.toContain('繁星')
+  cleanup()
+  render(<SiblingPrograms siblings={[siblings[0], { ...siblings[1], star: true }]} dict={zhDict} locale="zh" />)
+  expect(within(screen.getByRole('link', { name: '醫學系(自費)' }).closest('li')!).getByText(/繁星/).textContent).toBe('有繁星推薦標準')
 })
 
 test('sibling hint links only to programmes that have the block', () => {
@@ -110,4 +117,44 @@ test('glossary: collapsed, every entry links an official page, five standards ta
     expect([...row.querySelectorAll('td')].map((c) => c.textContent)).toEqual(['11', '9', '5', '3', '2'])
     cleanup()
   }
+})
+
+const star: ProgramDetail['twStar'][number] = {
+  year: 2026, admittedCount: 15, ...src,
+  detail: {
+    code: '00103', quota: 15, counts: 'admitted', skills: {},
+    thresholds: { 國文: { standard: '前標', level: 12 }, 英聽: { standard: 'A級' } },
+    rounds: [
+      { round: 1, admitted: 13, criteria: [{ item: '在校學業', value: '19%' }, { item: '學測國英', value: null }] },
+      { round: 2, admitted: 2, criteria: [{ item: '在校學業', value: '2%' }, { item: '學測國英', value: '27', tie: true }] },
+    ],
+  },
+}
+
+test('star programme: comparison steps in order, a column per round, unused steps as a dash', () => {
+  render(<TwStar row={star} dict={zhDict} locale="zh" />)
+  const rows = within(screen.getByRole('table')).getAllByRole('row').map((r) => [...r.children].map((c) => c.textContent))
+  expect(rows).toEqual([['比序項目', '第 1 輪錄取 13 人', '第 2 輪錄取 2 人'], ['1. 在校學業', '19%', '2%'], ['2. 學測國英', '—', '27＊']])
+  expect(text()).toContain('國文 前標（12 級分）、英聽 A級')
+  expect(text()).toContain('＊ 同分增額錄取')
+  cleanup()
+  render(<TwStar row={{ ...star, detail: { ...star.detail, counts: 'screened' } }} dict={enDict} locale="en" />)
+  expect(text()).toContain('Passed the screening15')
+  expect(text()).toContain('GSAT Chinese + English (學測國英)')
+  expect(text()).toContain('＊ More passed because of equal scores')
+})
+
+test('technical university application: rules and minimums with their weights and APCS places', () => {
+  const requirement = {
+    code: '101005', weights: { 英文: 1, 數學A: 2 }, quota: 20, interviews: 60, fee: 800, gender: null, gsat_pct: 70,
+    items: [{ name: '學習歷程備審資料審查', pct: 30 }], tiebreak: ['學測加權平均', '英文學測級分'],
+  }
+  render(<TechRules requirement={requirement} dict={zhDict} locale="zh" />)
+  expect(text()).toContain('學測加權英文 ×1、數學A ×2')
+  expect(text()).toContain('總成績占比學測加權平均 70%、學習歷程備審資料審查 30%')
+  cleanup()
+  render(<TechResults dict={zhDict} locale="zh" rows={[
+    { year: 2026, minScore: 77.33, apcs: { level: 7, score: 62.67 }, subjects: [{ subject: '英文', weight: 1 }], ...src },
+  ]} />)
+  expect(text()).toContain('115 學年度（2026 年入學）77.33APCS 超額篩選：7 級分、學測加權 62.67英文 ×1')
 })

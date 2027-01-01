@@ -110,6 +110,45 @@ export function twTerms(locale: Locale) {
   }
 }
 
+const SCHOOL_COURSES: Record<string, string> = {
+  國語文: 'Chinese',
+  英語文: 'English',
+  數學: 'Mathematics',
+  物理: 'Physics',
+  化學: 'Chemistry',
+  生物: 'Biology',
+  地科: 'Earth Science',
+  歷史: 'History',
+  地理: 'Geography',
+  公社: 'Civics and Society',
+  美術: 'Fine Arts',
+  音樂: 'Music',
+  藝術: 'Arts',
+  體育: 'Physical Education',
+  資訊科技: 'Information Technology',
+  生活科技: 'Living Technology',
+}
+
+const SUBJECT_ORDER = Object.keys(GSAT)
+/** [subject, …] pairs in the order the exam lists them; the database returns object keys in its own order. */
+export function inSubjectOrder<T>(entries: [string, T][]): [string, T][] {
+  const rank = (s: string) => (SUBJECT_ORDER.includes(s) ? SUBJECT_ORDER.indexOf(s) : SUBJECT_ORDER.length)
+  return [...entries].sort((a, b) => rank(a[0]) - rank(b[0]))
+}
+
+/** What a 繁星推薦 comparison step looks at: 在校學業, 學測國英數A自, 數學學業 or 術科素描. */
+export function starItem(item: string, locale: Locale): string {
+  if (locale === 'zh') return item
+  if (item === '在校學業') return 'School rank, all courses (在校學業)'
+  const gsat = /^學測(.+)$/.exec(item)
+  const parts = gsat && splitCombo(gsat[1])
+  if (parts) return `GSAT ${parts.map((p) => GSAT[p]).join(' + ')} (${item})`
+  const course = /^(.+)學業$/.exec(item)
+  if (course && SCHOOL_COURSES[course[1]]) return `School rank, ${SCHOOL_COURSES[course[1]]} (${item})`
+  if (item.startsWith('術科')) return `Skills test (${item})`
+  return item
+}
+
 /** True when a step's minimum is not a GSAT level (0 to 15) but a sum or a skills-test score. */
 export function isPointScore(s: Step): boolean {
   if (Object.keys(SKILLS).some((k) => s.label.includes(k) || s.subjects.includes(k))) return true

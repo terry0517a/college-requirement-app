@@ -44,3 +44,30 @@ export type SieveStep = {
 }
 
 export type UacSubject = { subject: string; weight: number }
+
+/** 四技申請入學 (JCTV): one year's rules of a technical university's programme. */
+export type TwTechRequirement = {
+  code: string
+  /** GSAT subjects that count, with their weights. */
+  weights: Record<string, number>
+  quota: number | null
+  interviews: number | null
+  fee: number | null
+  gender: string | null
+  gsat_pct: number | null
+  items: { name: string; pct: number | null }[]
+  tiebreak: string[]
+}
+/** Extra first-stage places for an APCS result: the level, and the minimum average among those who have it. */
+export type TwTechDetail = { apcs?: { level: number; score: number | null } }
+
+/** 繁星推薦 (CAC): the cut-offs of one programme and year. */
+export type TwStarDetail = {
+  code: string
+  quota: number | null
+  /** Group 8 (medicine) lists who passed the screening; an interview follows. */
+  counts: 'admitted' | 'screened'
+  thresholds: Record<string, { standard: string; level?: number }>
+  skills: Record<string, { standard: string; points?: string }>
+  rounds: { round: number; admitted: number | null; criteria: { item: string; value: string | null; tie?: boolean }[] }[]
+}

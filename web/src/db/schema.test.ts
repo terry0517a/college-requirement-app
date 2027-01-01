@@ -25,6 +25,7 @@ test('schema covers the expected tables', () => {
     'source',
     'strength',
     'submission_rejection_daily',
+    'tuition_standard',
     'usage_daily',
     'usage_monthly',
     'usage_rollup_run',

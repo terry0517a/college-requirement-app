@@ -199,7 +199,7 @@ test('about: coverage from the data, what is missing, machine-read figures, repo
   await expect(page.getByRole('heading', { name: '收錄範圍' })).toBeVisible()
   await expect(page.getByRole('row', { name: /第一階段篩選結果/ })).toContainText('2024–2026')
   await expect(page.getByRole('row', { name: /美國學費/ })).toContainText('2022–2024')
-  for (const t of ['科技大學', '繁星推薦', '第二階段的分數', '美國社區大學', '用圖片公告', '不是官方網站', '無法回覆', '2026 年入學＝115 學年度'])
+  for (const t of ['四技申請', '繁星推薦', '第二階段的分數', '美國社區大學', '用圖片公告', '不是官方網站', '無法回覆', '2026 年入學＝115 學年度'])
     await expect(main).toContainText(t)
   await expect(main.locator('a[href="/zh/report"]')).toBeVisible()
   await expect(main).toContainText('最近抓取：2026-10-30')
@@ -207,7 +207,7 @@ test('about: coverage from the data, what is missing, machine-read figures, repo
   await expect(main).toContainText('College Admissions Committee (CAC, 大學甄選入學委員會)')
   await expect(main).toContainText('University Admission Committee (UAC, 大學考試入學分發委員會)')
   await expect(main).toContainText('CEEC briefing on GSAT statistics')
-  await expect(main).toContainText('not affiliated with CAC, UAC or the U.S. Department of Education')
+  await expect(main).toContainText('not affiliated with CAC, UAC, JCTV, the Ministry of Education or the U.S. Department of Education')
 })
 
 test.describe('without JavaScript', () => {

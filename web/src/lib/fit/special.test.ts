@@ -56,5 +56,8 @@ describe('old-year programmes', () => {
     expect(oldYearOf(prog(null, 2027), 2026)).toBeNull()
     expect(oldYearOf(prog(2024, 2024), null)).toBeNull()
     expect(oldYearOf({ ...prog(null, null), tw: null }, 2026)).toBeNull()
+    const tech = (year: number) => ({ ...prog(null, null), tw: { sieve: null, thresholds: null, tech: { year, weights: {}, min: 50, source: { name: '', url: '', fetchedAt: '' } } } })
+    expect(oldYearOf(tech(2025), 2026)).toBe(2025)
+    expect(oldYearOf(tech(2026), 2026)).toBeNull()
   })
 })

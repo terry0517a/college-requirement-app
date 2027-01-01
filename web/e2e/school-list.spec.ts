@@ -159,3 +159,19 @@ test.describe('without JavaScript', () => {
     await expect(page.locator('#admissions input[type=search]')).toBeHidden()
   })
 })
+
+test('the program filter and the region menu wait for the scripts instead of losing the first choice', async ({ page }) => {
+  let release = () => {}
+  const held = new Promise<void>((r) => (release = r))
+  await page.route(/\/_next\/static\/.*\.js/, async (route) => {
+    await held
+    await route.continue()
+  })
+  await page.goto('/zh/explore', { waitUntil: 'commit' })
+  const region = page.getByLabel('地區').first()
+  await expect(region).toBeVisible()
+  await expect(region).toBeDisabled()
+  release()
+  await region.selectOption('tw')
+  await expect(page).toHaveURL(/region=tw/)
+})

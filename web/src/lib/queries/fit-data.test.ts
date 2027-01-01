@@ -135,3 +135,8 @@ describe('a first-stage screen on an APCS level or a skills test', () => {
     expect(['APCS', '術科']).toContain(named[0])
   })
 })
+
+test('TW: a technical university programme carries its newest minimum and weights', async () => {
+  const p = (await getFitData('TW')).programs.find((x) => x.id === 202)!
+  expect(p.tw).toMatchObject({ sieve: null, thresholds: null, tech: { year: 2026, min: 80, weights: { 英文: 1, 數學A: 1 }, source: { name: '技專校院招生委員會聯合會' } } })
+})

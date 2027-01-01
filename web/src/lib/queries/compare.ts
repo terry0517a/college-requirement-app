@@ -23,6 +23,7 @@ export type CompareItem = {
   field: { code: string; nameZh: string; nameEn: string } | null
   requirementSummary:
     | { kind: 'tw_apply'; year: number; sieve: SieveStep[] }
+    | { kind: 'tw_tech'; year: number; minScore: number }
     | { kind: 'us_sat'; year: number; satTotal: Range; act: Range }
     | null
   admission:
@@ -30,6 +31,8 @@ export type CompareItem = {
     | { kind: 'us_rate'; series: { year: number; rate: number | null }[] }
     | null
   tuition: { year: number; local: number | null; outOfState: number | null; currency: string } | null
+  /** Taiwan: lowest and highest fee per semester over the kinds of college. */
+  twTuition: { year: number; min: number; max: number } | null
   topStrengthFields: string[]
   sources: CompareSource[]
   caseCount: number
@@ -67,6 +70,11 @@ async function getCompareItem(id: number): Promise<CompareItem | null> {
         where c.institution_id = ${instId} and c.residency in ('local', 'out_of_state') and c.year = ${cost.year}
         group by s.id, s.name, c.source_url order by s.id, c.source_url`
     : []
+  const [twFee] = await sql<{ year: number; min: number; max: number; name: string; url: string; fetched_at: Date | string }[]>`
+    select t.year, min(t.amount) as min, max(t.amount) as max, s.name, max(t.source_url) as url, max(t.fetched_at) as fetched_at
+    from tuition_standard t join source s on s.id = t.source_id
+    where t.institution_id = ${instId}
+    group by t.year, s.name order by t.year desc limit 1`
   const strengthRows = await sql<{ name: string }[]>`
     select st.field_name as name
     from strength st
@@ -98,12 +106,18 @@ async function getCompareItem(id: number): Promise<CompareItem | null> {
       requirementSummary = { kind: 'tw_apply', year: s.year, sieve: s.steps.map((x) => ({ ...x, min_score: toNum(x.min_score) })) }
       provs.push({ ...s.source, fetchedAt: s.fetchedAt, topic: 'requirement', year: s.year })
     }
+    const tech = d.twTech.results[0]
+    if (!s && tech) {
+      requirementSummary = { kind: 'tw_tech', year: tech.year, minScore: tech.minScore }
+      provs.push({ ...tech.source, fetchedAt: tech.fetchedAt, topic: 'requirement', year: tech.year })
+    }
     if (d.twDistribution.length) {
       admission = { kind: 'tw_distribution', series: d.twDistribution.map((x) => ({ year: x.year, minScore: x.minScore })) }
       for (const x of d.twDistribution) provs.push({ ...x.source, fetchedAt: x.fetchedAt, topic: 'admission', year: x.year })
     }
   }
   for (const r of costSrc) provs.push({ name: r.name, url: r.url, fetchedAt: iso(r.fetched_at), topic: 'tuition', year: cost.year })
+  if (twFee) provs.push({ name: twFee.name, url: twFee.url, fetchedAt: iso(twFee.fetched_at), topic: 'tuition', year: twFee.year })
   if (strSrc) provs.push({ name: strSrc.name, url: strSrc.url, fetchedAt: iso(strSrc.fetched_at), topic: 'strengths', year: null })
 
   // one entry per distinct address and use, keeping the latest fetch time
@@ -136,6 +150,7 @@ async function getCompareItem(id: number): Promise<CompareItem | null> {
     requirementSummary,
     admission,
     tuition: cost ? { year: cost.year, local: cost.local, outOfState: cost.oos, currency: cost.currency } : null,
+    twTuition: twFee ? { year: twFee.year, min: twFee.min, max: twFee.max } : null,
     topStrengthFields: strengthRows.map((r) => r.name),
     sources: [...m.values()],
     caseCount,

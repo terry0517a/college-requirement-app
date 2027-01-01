@@ -8,7 +8,9 @@ insert into source (id, code, name, url, license) values
   (2, 'uac', '大學考試入學分發委員會', 'https://www.uac.edu.tw/', '公開資料（政府資訊）'),
   (3, 'cac', '大學甄選入學委員會', 'https://www.cac.edu.tw/', '公開資料（政府資訊）'),
   (4, 'scorecard', 'College Scorecard (U.S. Department of Education)', 'https://collegescorecard.ed.gov/', 'Public domain (U.S. Government work)'),
-  (5, 'openalex', 'OpenAlex', 'https://openalex.org/', 'CC0');
+  (5, 'openalex', 'OpenAlex', 'https://openalex.org/', 'CC0'),
+  (6, 'moe', '教育部', 'https://data.gov.tw/dataset/6091', '政府資料開放授權條款－第1版'),
+  (7, 'jctv', '技專校院招生委員會聯合會', 'https://www.jctv.ntut.edu.tw/', '公開資料（政府資訊）');
 
 -- Institutions (ids 4-9 and 13-31 are the 25 test universities: 10-12 are the US schools)
 -- ---------------------------------------------------------------
@@ -16,6 +18,10 @@ insert into institution (id, country_code, name_en, name_zh, domain, web_url, co
   (1, 'TW', 'National Taiwan University', '國立臺灣大學', 'ntu.edu.tw', 'https://www.ntu.edu.tw/', 'public', 2, 'https://www.uac.edu.tw/', '2026-10-30 03:00:00+00'),
   (2, 'TW', 'Chung Yuan Christian University', '中原大學', 'cycu.edu.tw', null, 'private', 2, 'https://www.uac.edu.tw/', '2026-10-30 03:00:00+00'),
   (3, 'TW', 'Hipo Only Taiwan College', '只有名單的台灣學校', 'hipo-only.example.edu.tw', null, null, 1, 'https://github.com/Hipo/university-domains-list', '2026-10-30 03:00:00+00');
+
+-- The city comes from the ministry's list of schools
+update institution set city = '臺北市', place_source_id = 6, place_source_url = 'https://data.gov.tw/dataset/6091',
+  place_fetched_at = '2026-10-30 03:00:00+00' where id = 1;
 
 insert into institution (id, country_code, name_en, name_zh, domain, control, source_id, source_url, fetched_at)
 select case when n <= 6 then 3 + n else 6 + n end, 'TW', 'Test University ' || lpad(n::text, 2, '0'), '測試大學' || lpad(n::text, 2, '0'),
@@ -32,7 +38,8 @@ insert into program (id, institution_id, name_zh, name_en, field_code, code, sou
   (101, 1, '資訊工程學系', null, 'cs', null, 2, 'https://www.uac.edu.tw/', '2026-10-30 03:00:00+00'),
   (102, 1, '醫學系', null, 'health', null, 2, 'https://www.uac.edu.tw/', '2026-10-30 03:00:00+00'),
   (103, 1, '歷史學系', null, 'humanities', null, 3, 'https://www.cac.edu.tw/', '2026-10-30 03:00:00+00'),
-  (201, 2, '建築學系', null, 'architecture', null, 2, 'https://www.uac.edu.tw/', '2026-10-30 03:00:00+00');
+  (201, 2, '建築學系', null, 'architecture', null, 2, 'https://www.uac.edu.tw/', '2026-10-30 03:00:00+00'),
+  (202, 2, '工業管理系', 'Department of Industrial Management', 'business', null, 7, 'https://www.jctv.ntut.edu.tw/', '2026-10-30 03:00:00+00');
 
 insert into program (id, institution_id, name_zh, name_en, field_code, source_id, source_url, fetched_at)
 select 300 + n, case when n <= 6 then 3 + n else 6 + n end, '測試學系', 'Test Department', 'business', 2, 'https://www.uac.edu.tw/', '2026-10-30 03:00:00+00'
@@ -82,6 +89,21 @@ insert into admission_requirement (program_id, year, pathway, system_code, requi
     '{"cac_code":"001012","group":"一般校系","gender":null,"quota":30,"thresholds":{"國文":"均標","英文":"均標","數學A":null,"數學B":null,"社會":"均標","自然":null,"英聽":null},"multipliers":{"國文":null,"英文":null,"數學A":null,"數學B":null,"社會":null,"自然":null,"學測科目組合":null},"extra":{},"sources":{"rules_page":"https://www.cac.edu.tw/apply115/html/115_001012.htm"}}',
     3, 'https://www.cac.edu.tw/apply115/html/115_001012.htm', '2026-10-30 03:00:00+00');
 
+-- 繁星推薦 (CAC) and 四技申請入學 (JCTV)
+insert into admission_stat (program_id, year, pathway, admitted_count, subjects, detail, source_id, source_url, fetched_at) values
+  (103, 2026, 'tw_star', 15, '[]',
+    '{"code":"00104","quota":15,"counts":"admitted","thresholds":{"國文":{"standard":"前標","level":12},"英聽":{"standard":"A級"}},"skills":{},"rounds":[{"round":1,"admitted":13,"criteria":[{"item":"在校學業","value":"19%"},{"item":"學測國英","value":null}]},{"round":2,"admitted":2,"criteria":[{"item":"在校學業","value":"2%"},{"item":"學測國英","value":"27","tie":true}]}]}',
+    3, 'https://www.cac.edu.tw/star115/001.pdf', '2026-10-30 03:00:00+00');
+insert into admission_requirement (program_id, year, pathway, system_code, requirement, source_id, source_url, fetched_at) values
+  (202, 2026, 'tw_tech', 'tw_gsat',
+    '{"code":"101004","weights":{"英文":1,"數學A":1},"quota":20,"interviews":100,"fee":800,"gender":null,"gsat_pct":50,"items":[{"name":"學習歷程備審資料審查","pct":50}],"tiebreak":["學測加權平均","英文學測級分"]}',
+    7, 'https://www.jctv.ntut.edu.tw/caac/contents.php?academicYear=115', '2026-10-30 03:00:00+00');
+insert into admission_stat (program_id, year, pathway, min_score, subjects, detail, source_id, source_url, fetched_at) values
+  (202, 2026, 'tw_tech', 80, '[{"subject":"英文","weight":1},{"subject":"數學A","weight":1}]', '{"apcs":{"level":7,"score":62.67}}',
+    7, 'https://www.jctv.ntut.edu.tw/115.pdf', '2026-10-30 03:00:00+00'),
+  (202, 2025, 'tw_tech', 76.67, '[{"subject":"英文","weight":1},{"subject":"數學A","weight":1}]', null,
+    7, 'https://www.jctv.ntut.edu.tw/114.pdf', '2026-10-30 03:00:00+00');
+
 -- US admission_stat (school-level, on the code='all' program) -----------------
 insert into admission_stat (program_id, year, pathway, admitted_count, subjects, admission_rate, source_id, source_url, fetched_at) values
   (1001, 2022, 'us_freshman', null, '[]', 0.03680, 4, 'https://collegescorecard.ed.gov/school/?243744', '2026-10-30 03:00:00+00'),
@@ -112,6 +134,11 @@ insert into cost (institution_id, year, residency, tuition, currency, source_id,
   (10, 2024, 'out_of_state', 68544, 'USD', 4, 'https://collegescorecard.ed.gov/school/?243744', '2026-10-30 03:00:00+00'),
   (11, 2024, 'local', 12000, 'USD', 4, 'https://collegescorecard.ed.gov/school/?900001', '2026-10-30 03:00:00+00'),
   (11, 2024, 'out_of_state', 30000, 'USD', 4, 'https://collegescorecard.ed.gov/school/?900001', '2026-10-30 03:00:00+00');
+
+insert into tuition_standard (institution_id, year, college, amount, source_id, source_url, fetched_at) values
+  (1, 2025, '文法學院', 24580, 6, 'https://data.gov.tw/dataset/24726', '2026-10-30 03:00:00+00'),
+  (1, 2025, '醫學系', 38620, 6, 'https://data.gov.tw/dataset/24726', '2026-10-30 03:00:00+00'),
+  (1, 2024, '文法學院', 24000, 6, 'https://data.gov.tw/dataset/24726', '2026-10-30 03:00:00+00');
 
 -- Institution stats (Test-Optional is deliberately < 5000 => "small") ---------
 insert into institution_stat (institution_id, year, student_size, completion_rate, median_earnings, currency, source_id, source_url, fetched_at) values
@@ -154,5 +181,6 @@ select setval('admission_stat_id_seq', 1000);
 select setval('admission_requirement_id_seq', 1000);
 select setval('cost_id_seq', 1000);
 select setval('strength_id_seq', 1000);
+select setval('tuition_standard_id_seq', 1000);
 select setval('institution_stat_id_seq', 1000);
 select setval('case_submission_id_seq', 9100);

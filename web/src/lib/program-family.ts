@@ -2,14 +2,20 @@
 export type ProgramYears = {
   id: number
   nameZh: string | null
+  nameEn: string | null
   apply: number[]
   sieve: number[]
   distribution: number[]
+  /** 四技申請入學: rules or results. */
+  tech: number[]
+  /** 繁星推薦 results. */
+  star: number[]
 }
 
-export type Sibling = { id: number; nameZh: string; apply: boolean; sieve: boolean; distribution: boolean }
+export type Sibling = { id: number; nameZh: string; nameEn: string | null } & Record<Block, boolean>
 
-const BLOCKS = ['apply', 'sieve', 'distribution'] as const
+export const BLOCKS = ['apply', 'sieve', 'distribution', 'tech', 'star'] as const
+export type Block = (typeof BLOCKS)[number]
 
 /** 醫學系(自費), 醫學系(公費生) and 醫學系A組 are all 醫學系. Empty when nothing is left to compare. */
 export function baseName(nameZh: string | null): string {
@@ -30,9 +36,12 @@ export function familyOf(id: number, rows: ProgramYears[]): Sibling[] {
     .map((r) => ({
       id: r.id,
       nameZh: r.nameZh!,
+      nameEn: r.nameEn,
       apply: r.apply.length > 0,
       sieve: r.sieve.length > 0,
       distribution: r.distribution.length > 0,
+      tech: r.tech.length > 0,
+      star: r.star.length > 0,
     }))
 }
 

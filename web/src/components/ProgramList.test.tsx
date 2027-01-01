@@ -8,7 +8,7 @@ import en from '@/i18n/en.json'
 afterEach(cleanup)
 
 const row = (id: number, nameZh: string, field: ProgramRow['field'], extra: Partial<ProgramRow> = {}): ProgramRow => ({
-  id, nameZh, nameEn: null, field, hasApply: true, hasSieve: false, distribution: null, oldOnly: false, ...extra,
+  id, nameZh, nameEn: null, field, hasApply: true, hasSieve: false, distribution: null, hasTech: false, tech: null, hasStar: false, oldOnly: false, ...extra,
 })
 const cs = { code: 'cs', label: '資訊' }
 const biz = { code: 'business', label: '商管' }
@@ -92,4 +92,21 @@ test('a program without any data says so', () => {
 test('English labels', () => {
   render(<ProgramList rows={many} locale="en" labels={en.school} noData="Not enough data" />)
   expect(screen.getByRole('status').textContent).toBe('Showing 12 of 12 programs')
+})
+
+test('a route gets a column only when the school uses it', () => {
+  show([row(1, '工業管理系', biz, { hasApply: false, hasTech: true, tech: { year: 2026, minScore: 77.78 } })])
+  expect(within(main()).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['校系', '科系領域', '四技申請最低標準'])
+  expect(within(main()).getAllByRole('cell').at(-1)!.textContent).toContain('77.78 (2026)')
+  cleanup()
+  show([row(1, '歷史學系', biz, { hasStar: true })])
+  expect(within(main()).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['校系', '科系領域', '個人申請標準', '繁星標準'])
+})
+
+test('English page: the translated name leads to the page, the official Chinese one stands under it', () => {
+  const rows = [row(1, '資訊管理學系', cs, { nameEn: 'Department of Information Management' }), row(2, '向日葵聯合招生', null)]
+  render(<ProgramList rows={rows} locale="en" labels={en.school} noData="Not enough data" />)
+  expect(screen.getByRole('link', { name: 'Department of Information Management' })).toBeTruthy()
+  expect(screen.getByText('資訊管理學系').getAttribute('lang')).toBe('zh-Hant')
+  expect(screen.getAllByText('向日葵聯合招生')).toHaveLength(1)
 })

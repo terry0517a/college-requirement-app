@@ -126,6 +126,19 @@
   }
 }
 
+/* A control that waits for the page's scripts (useReady): it dims only when the wait is long enough to notice. */
+@keyframes waiting {
+  to {
+    opacity: 0.55;
+  }
+}
+@utility waits {
+  &:disabled {
+    opacity: 1;
+    animation: waiting 0.2s 0.6s forwards;
+  }
+}
+
 @utility btn-ghost {
   display: inline-flex;
   align-items: center;

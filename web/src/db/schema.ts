@@ -12,7 +12,7 @@ import {
   text,
   timestamp,
 } from 'drizzle-orm/pg-core'
-import type { SieveStep, TwApplyRequirement, UacSubject, UsSatRequirement } from './types'
+import type { SieveStep, TwApplyRequirement, TwStarDetail, TwTechDetail, TwTechRequirement, UacSubject, UsSatRequirement } from './types'
 
 // Read-only mirror of supabase/migrations/0001-0005. schema.test.ts checks every
 // column here exists in the database.
@@ -48,6 +48,10 @@ export const institution = pgTable('institution', {
   city: text('city'),
   region: text('region'),
   openalexCheckedAt: timestamp('openalex_checked_at', { withTimezone: true, mode: 'date' }),
+  // Where a Taiwanese school's city comes from (US cities come with the row itself).
+  placeSourceId: integer('place_source_id'),
+  placeSourceUrl: text('place_source_url'),
+  placeFetchedAt: timestamp('place_fetched_at', { withTimezone: true, mode: 'date' }),
 })
 
 export const field = pgTable('field', {
@@ -80,6 +84,7 @@ export const admissionStat = pgTable('admission_stat', {
   ...provenance,
   admissionRate: num('admission_rate'),
   sieve: jsonb('sieve').$type<SieveStep[] | null>(),
+  detail: jsonb('detail').$type<TwStarDetail | TwTechDetail | null>(),
 })
 
 export const admissionRequirement = pgTable('admission_requirement', {
@@ -88,7 +93,7 @@ export const admissionRequirement = pgTable('admission_requirement', {
   year: integer('year').notNull(),
   pathway: text('pathway').notNull(),
   systemCode: text('system_code').notNull(),
-  requirement: jsonb('requirement').$type<TwApplyRequirement | UsSatRequirement>().notNull(),
+  requirement: jsonb('requirement').$type<TwApplyRequirement | TwTechRequirement | UsSatRequirement>().notNull(),
   ...provenance,
 })
 
@@ -98,6 +103,17 @@ export const cost = pgTable('cost', {
   year: integer('year').notNull(),
   residency: text('residency', { enum: ['local', 'out_of_state', 'international'] }).notNull(),
   tuition: num('tuition').notNull(),
+  currency: char('currency', { length: 3 }).notNull(),
+  ...provenance,
+})
+
+/** Taiwan: fees per semester and kind of college. */
+export const tuitionStandard = pgTable('tuition_standard', {
+  id: serial('id').primaryKey(),
+  institutionId: integer('institution_id').notNull(),
+  year: integer('year').notNull(),
+  college: text('college').notNull(),
+  amount: integer('amount').notNull(),
   currency: char('currency', { length: 3 }).notNull(),
   ...provenance,
 })

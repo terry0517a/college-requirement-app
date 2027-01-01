@@ -64,7 +64,7 @@ test('Taiwan school with programs shows a program select; US school shows a majo
   expect(screen.getByLabelText('國文')).toBeTruthy()
   expect(screen.queryByLabelText('SAT')).toBeNull()
   const twChannels = [...(screen.getByLabelText('申請管道') as HTMLSelectElement).options].map((o) => o.value)
-  expect(twChannels).toEqual(['', 'tw_apply', 'tw_star', 'tw_exam', 'tw_other'])
+  expect(twChannels).toEqual(['', 'tw_apply', 'tw_star', 'tw_tech', 'tw_exam', 'tw_other'])
 
   await pickSchool('Stanford', 'Stanford University')
   expect(screen.queryByLabelText('校系')).toBeNull()

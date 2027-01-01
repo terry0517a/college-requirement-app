@@ -8,6 +8,7 @@ import { reportHref } from '@/lib/report-link'
 import { pageMetadata, schoolJsonLd } from '@/lib/seo'
 import { safeHttpUrl } from '@/lib/url'
 import { displayName } from '@/lib/names'
+import { placeName } from '@/lib/places'
 import { parseId } from '@/lib/ids'
 import type { SchoolDetail } from '@/lib/queries/school'
 import Link from 'next/link'
@@ -22,6 +23,7 @@ import SchoolToc from '@/components/SchoolToc'
 import UsAdmissionTable from '@/components/UsAdmissionTable'
 import SourceNote from '@/components/SourceNote'
 import StrengthList from '@/components/StrengthList'
+import TwTuition from '@/components/TwTuition'
 
 export async function generateStaticParams() {
   const ids = await listSchoolIdsForPrerender(20)
@@ -66,7 +68,7 @@ function SchoolView({ school, locale, dict }: { school: SchoolDetail; locale: Lo
   const name = displayName(locale, i.nameZh, i.nameEn)
   const otherRaw = locale === 'zh' ? i.nameEn : i.nameZh
   const other = otherRaw && otherRaw !== name ? otherRaw : null
-  const place = [i.city, i.region].filter(Boolean).join(', ')
+  const place = placeName(i, locale)
   const toc = [
     { id: 'summary', label: t.summary },
     { id: 'admissions', label: t.admissions },
@@ -85,6 +87,7 @@ function SchoolView({ school, locale, dict }: { school: SchoolDetail; locale: Lo
   const td = 'px-3 py-2.5 whitespace-nowrap'
   const blockLabel = {
     institution: t.blockInstitution,
+    place: t.blockPlace,
     admission: t.blockAdmission,
     cost: t.blockCost,
     stat: t.blockStat,
@@ -116,7 +119,7 @@ function SchoolView({ school, locale, dict }: { school: SchoolDetail; locale: Lo
             <dd>{i.country === 'TW' ? dict.explore.countryTW : dict.explore.countryUS}</dd>
             {place && (
               <>
-                <dt className="text-subtle">{t.location}</dt>
+                <dt className="text-subtle">{i.country === 'TW' ? t.locationTw : t.location}</dt>
                 <dd>{place}</dd>
               </>
             )}
@@ -143,6 +146,9 @@ function SchoolView({ school, locale, dict }: { school: SchoolDetail; locale: Lo
             </div>
           )}
           <SourceNote name={i.source.name} url={i.source.url} fetchedAt={i.fetchedAt} locale={locale} labels={labels} />
+          {i.placeSource && (
+            <SourceNote name={i.placeSource.name} url={i.placeSource.url} fetchedAt={i.placeSource.fetchedAt} locale={locale} labels={labels} />
+          )}
         </section>
 
         <section id="admissions" className="scroll-mt-16 space-y-4">
@@ -173,6 +179,9 @@ function SchoolView({ school, locale, dict }: { school: SchoolDetail; locale: Lo
                   hasApply: p.hasApply,
                   hasSieve: p.hasSieve,
                   distribution: p.distribution,
+                  hasTech: p.hasTech,
+                  tech: p.tech,
+                  hasStar: p.hasStar,
                   oldOnly: p.oldOnly,
                 }))}
                 locale={locale}
@@ -201,7 +210,7 @@ function SchoolView({ school, locale, dict }: { school: SchoolDetail; locale: Lo
         </section>
 
         <section id="costs" className="scroll-mt-16 space-y-4">
-          <h2 className="section-title">{t.costsTitle}</h2>
+          <h2 className="section-title">{i.country === 'TW' ? t.costsTitleTw : t.costsTitle}</h2>
           {i.country === 'US' && school.costs.length > 0 ? (
             <>
               <table className="w-full text-sm">
@@ -230,6 +239,8 @@ function SchoolView({ school, locale, dict }: { school: SchoolDetail; locale: Lo
                 <SourceNote key={`${x.name}-${x.url}`} name={x.name} url={x.url} fetchedAt={x.fetchedAt} locale={locale} labels={labels} />
               ))}
             </>
+          ) : school.twTuition.length > 0 ? (
+            <TwTuition years={school.twTuition} dict={dict} locale={locale} />
           ) : (
             <NoData label={i.country === 'TW' ? t.tuitionTw : dict.common.noData} />
           )}

@@ -51,10 +51,42 @@ function weakestStep(gsat: Partial<Record<GsatSubject, number>>, sieve: Sieve): 
   return worst ? { step: worst } : { blocked: reason('noSieve') }
 }
 
+/**
+ * 四技申請入學: the first stage ranks by the weighted average of the GSAT levels (out of 15) on a
+ * scale of 100. The distance is turned back into levels, added up over the subjects that count, so
+ * the tiers mean the same as for the sums in individual application.
+ */
+function techFit(gsat: Partial<Record<GsatSubject, number>>, tech: NonNullable<NonNullable<FitProgram['tw']>['tech']>): FitResult {
+  const counted = Object.entries(tech.weights)
+  let sum = 0
+  let total = 0
+  for (const [subject, weight] of counted) {
+    if (!isGsat(subject)) return insufficient(reason('otherScreen', { subject }, tech.source))
+    const level = gsat[subject]
+    if (level === undefined) return insufficient(reason('missingSubject', { subject }, tech.source))
+    sum += level * weight
+    total += weight
+  }
+  // A published minimum of 0 is not a score anyone was compared with.
+  if (total === 0 || tech.min <= 0) return insufficient(reason('noSieve'))
+  const score = Math.round((sum / (15 * total)) * 10000 + 1e-6) / 100
+  const gap = Math.round((score - tech.min) * 100) / 100
+  const levels = (gap / 100) * 15 * counted.length
+  return {
+    tier: gap < 0 ? 'reach' : levels < 3 ? 'match' : 'safety',
+    score: levels / 3,
+    closeness: Math.abs(levels),
+    bonus: 0,
+    approximate: false,
+    reasons: [reason('techMargin', { score, min: tech.min, year: tech.year, margin: gap }, tech.source)],
+  }
+}
+
 function twFit(profile: Profile, program: FitProgram): FitResult {
   const g = profile.grades
   if (!g || g.system !== 'tw_gsat') return insufficient(reason('needGsat'))
   const tw = program.tw
+  if (tw?.tech && !tw.sieve && !tw.thresholds) return techFit(g.gsat, tw.tech)
   const thresholds = tw?.thresholds ?? null
   const sieve = tw?.sieve ?? null
 

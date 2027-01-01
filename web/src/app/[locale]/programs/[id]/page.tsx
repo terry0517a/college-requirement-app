@@ -25,6 +25,8 @@ import SieveTable from '@/components/SieveTable'
 import SourceLine from '@/components/SourceLine'
 import SourceNote from '@/components/SourceNote'
 import TwApplyRequirement from '@/components/TwApplyRequirement'
+import TwStar from '@/components/TwStar'
+import { TechResults, TechRules } from '@/components/TwTech'
 import UsAdmissionTable from '@/components/UsAdmissionTable'
 
 export async function generateStaticParams() {
@@ -65,6 +67,8 @@ function description(detail: ProgramDetail, locale: Locale, dict: Dictionary): s
   const blocks = [
     detail.twApply.length > 0 && t.blockApply,
     detail.twSieve.length > 0 && t.blockSieve,
+    detail.twTech.rules.length + detail.twTech.results.length > 0 && t.blockTech,
+    detail.twStar.length > 0 && t.blockStar,
     detail.twDistribution.length > 0 && t.blockDistribution,
   ].filter((b): b is string => Boolean(b))
   if (blocks.length === 0) return fillTemplate(t.metaDescriptionEmpty, names)
@@ -95,7 +99,13 @@ function ProgramView({ detail, locale, dict }: { detail: ProgramDetail; locale: 
   const [latest, ...earlier] = detail.twApply
   // The blocks below name their own documents; this line is only for pages without any, and only
   // when it leads to a document rather than to an organisation's front page.
-  const hasBlock = detail.twApply.length + detail.twSieve.length + detail.twDistribution.length > 0
+  const universityRoutes = detail.twApply.length + detail.twSieve.length + detail.twDistribution.length
+  const { rules: techRules, results: techResults } = detail.twTech
+  const hasTech = techRules.length + techResults.length > 0
+  const hasBlock = universityRoutes > 0 || hasTech || detail.twStar.length > 0
+  // A technical university's programme takes no part in the routes of the other universities:
+  // empty blocks for those would only say that nothing is there.
+  const techOnly = hasTech && universityRoutes === 0 && !detail.siblings.some((s) => s.apply || s.sieve || s.distribution)
   const showSource = !hasBlock && !isHomePage(p.source.url)
   const empty = (block: 'apply' | 'sieve' | 'distribution') => (
     <>
@@ -119,6 +129,11 @@ function ProgramView({ detail, locale, dict }: { detail: ProgramDetail; locale: 
             ]}
           />
           <h1 className="page-title break-words">{name}</h1>
+          {locale === 'en' && p.nameEn && p.nameZh && (
+            <p className="text-sm break-words text-subtle">
+              <span lang="zh-Hant">{p.nameZh}</span> · {t.translatedName}
+            </p>
+          )}
         </div>
         <p className="break-words">
           <Link href={`/${locale}/schools/${i.id}`} prefetch={false} className="text-brand hover:underline">
@@ -167,54 +182,117 @@ function ProgramView({ detail, locale, dict }: { detail: ProgramDetail; locale: 
         </section>
       ) : (
         <>
-          <section id="apply" className="scroll-mt-16 space-y-4">
-            <h2 className={h2}>{t.apply}</h2>
-            {latest ? (
-              <>
-                <h3 className="pt-1 font-semibold">{formatEntryYear(latest.year, locale)}</h3>
-                <TwApplyRequirement requirement={latest.requirement} locale={locale} dict={dict} />
-                {earlier.map((a) => (
-                  <details key={a.year} className="border-t border-line pt-3">
-                    <summary className="cursor-pointer font-semibold">{formatEntryYear(a.year, locale)}</summary>
+          {!techOnly && (
+            <>
+              <section id="apply" className="scroll-mt-16 space-y-4">
+                <h2 className={h2}>{t.apply}</h2>
+                {latest ? (
+                  <>
+                    <h3 className="pt-1 font-semibold">{formatEntryYear(latest.year, locale)}</h3>
+                    <TwApplyRequirement requirement={latest.requirement} locale={locale} dict={dict} />
+                    {earlier.map((a) => (
+                      <details key={a.year} className="border-t border-line pt-3">
+                        <summary className="cursor-pointer font-semibold">{formatEntryYear(a.year, locale)}</summary>
+                        <div className="pt-3">
+                          <TwApplyRequirement requirement={a.requirement} locale={locale} dict={dict} />
+                        </div>
+                      </details>
+                    ))}
+                    <SourceLine rows={detail.twApply} dict={dict} locale={locale} />
+                  </>
+                ) : (
+                  empty('apply')
+                )}
+              </section>
+
+              <section id="sieve" className="scroll-mt-16 space-y-4">
+                <h2 className={h2}>{t.sieveHistory}</h2>
+                {detail.twSieve.length > 0 ? (
+                  <>
+                    <p className="text-sm text-subtle">
+                      {t.sieveNote} <GlossaryLink term="multiplier">{t.howSteps}</GlossaryLink>
+                    </p>
+                    <SieveTable rows={detail.twSieve} dict={dict} locale={locale} />
+                    <SourceLine rows={detail.twSieve} dict={dict} locale={locale} />
+                  </>
+                ) : (
+                  empty('sieve')
+                )}
+              </section>
+
+            </>
+          )}
+
+          {hasTech && (
+            <section id="tech" className="scroll-mt-16 space-y-4">
+              <h2 className={h2}>{t.tech}</h2>
+              <p className="text-sm text-subtle">{t.techNote}</p>
+              {techRules.map((r, idx) =>
+                idx === 0 ? (
+                  <div key={r.year} className="space-y-4">
+                    <h3 className="pt-1 font-semibold">{formatEntryYear(r.year, locale)}</h3>
+                    <TechRules requirement={r.requirement} dict={dict} locale={locale} />
+                  </div>
+                ) : (
+                  <details key={r.year} className="border-t border-line pt-3">
+                    <summary className="cursor-pointer font-semibold">{formatEntryYear(r.year, locale)}</summary>
                     <div className="pt-3">
-                      <TwApplyRequirement requirement={a.requirement} locale={locale} dict={dict} />
+                      <TechRules requirement={r.requirement} dict={dict} locale={locale} />
                     </div>
                   </details>
-                ))}
-                <SourceLine rows={detail.twApply} dict={dict} locale={locale} />
-              </>
-            ) : (
-              empty('apply')
-            )}
-          </section>
+                ),
+              )}
+              <SourceLine rows={techRules} dict={dict} locale={locale} />
+              {techResults.length > 0 && (
+                <div className="space-y-4">
+                  <h3 className="pt-1 font-semibold">{t.techResults}</h3>
+                  <p className="text-sm text-subtle">{t.techMinNote}</p>
+                  <TechResults rows={techResults} dict={dict} locale={locale} />
+                  {techResults.some((r) => r.minScore === 0) && <p className="text-xs text-subtle">{t.techZero}</p>}
+                  <SourceLine rows={techResults} dict={dict} locale={locale} />
+                </div>
+              )}
+            </section>
+          )}
 
-          <section id="sieve" className="scroll-mt-16 space-y-4">
-            <h2 className={h2}>{t.sieveHistory}</h2>
-            {detail.twSieve.length > 0 ? (
-              <>
-                <p className="text-sm text-subtle">
-                  {t.sieveNote} <GlossaryLink term="multiplier">{t.howSteps}</GlossaryLink>
-                </p>
-                <SieveTable rows={detail.twSieve} dict={dict} locale={locale} />
-                <SourceLine rows={detail.twSieve} dict={dict} locale={locale} />
-              </>
-            ) : (
-              empty('sieve')
-            )}
-          </section>
+          {detail.twStar.length > 0 && (
+            <section id="star" className="scroll-mt-16 space-y-4">
+              <h2 className={h2}>{t.star}</h2>
+              <p className="text-sm text-subtle">{t.starNote}</p>
+              {detail.twStar.some((r) => r.detail.counts === 'screened') && <p className="text-sm text-subtle">{t.starScreenedNote}</p>}
+              {detail.twStar.map((r, idx) =>
+                idx === 0 ? (
+                  <div key={r.year} className="space-y-4">
+                    <h3 className="pt-1 font-semibold">{formatEntryYear(r.year, locale)}</h3>
+                    <TwStar row={r} dict={dict} locale={locale} />
+                  </div>
+                ) : (
+                  <details key={r.year} className="border-t border-line pt-3">
+                    <summary className="cursor-pointer font-semibold">{formatEntryYear(r.year, locale)}</summary>
+                    <div className="pt-3">
+                      <TwStar row={r} dict={dict} locale={locale} />
+                    </div>
+                  </details>
+                ),
+              )}
+              <SourceLine rows={detail.twStar} dict={dict} locale={locale} />
+            </section>
+          )}
 
-          <section id="distribution" className="scroll-mt-16 space-y-4">
-            <h2 className={h2}>{t.distribution}</h2>
-            {detail.twDistribution.length > 0 ? (
-              <>
-                <DistributionTable rows={detail.twDistribution} dict={dict} locale={locale} />
-                <p className="text-xs text-subtle">{t.distNote}</p>
-                <SourceLine rows={detail.twDistribution} dict={dict} locale={locale} />
-              </>
-            ) : (
-              empty('distribution')
-            )}
-          </section>
+          {!techOnly && (
+            <section id="distribution" className="scroll-mt-16 space-y-4">
+              <h2 className={h2}>{t.distribution}</h2>
+              {detail.twDistribution.length > 0 ? (
+                <>
+                  <DistributionTable rows={detail.twDistribution} dict={dict} locale={locale} />
+                  <p className="text-xs text-subtle">{t.distNote}</p>
+                  <SourceLine rows={detail.twDistribution} dict={dict} locale={locale} />
+                </>
+              ) : (
+                empty('distribution')
+              )}
+            </section>
+          )}
 
           {detail.siblings.length > 0 && (
             <section id="siblings" className="scroll-mt-16 space-y-3">

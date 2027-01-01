@@ -5,6 +5,7 @@ import Link from 'next/link'
 import type { Locale } from '@/i18n/config'
 import type { Dictionary } from '@/i18n/dictionaries'
 import { REPORT_KINDS, REPORT_MAX } from '@/lib/cases/types'
+import { useReady } from '@/lib/use-ready'
 import { submitReportAction, type ReportFormState } from './actions'
 
 type Props = {
@@ -48,6 +49,7 @@ export default function ReportForm(props: Props) {
 
 function Body({ locale, path, t, errors: texts, count, onDone }: Props & { onDone: () => void }) {
   const [state, dispatch, pending] = useActionState<ReportFormState, FormData>(submitReportAction, { status: 'idle' })
+  const ready = useReady()
   const [kind, setKind] = useState('')
   const [message, setMessage] = useState('')
   const startedAt = useRef(0)
@@ -85,7 +87,6 @@ function Body({ locale, path, t, errors: texts, count, onDone }: Props & { onDon
     <form
       method="post"
       noValidate
-      className="space-y-5"
       onSubmit={(e) => {
         e.preventDefault()
         const fd = new FormData(e.currentTarget)
@@ -93,70 +94,72 @@ function Body({ locale, path, t, errors: texts, count, onDone }: Props & { onDon
         startTransition(() => dispatch(fd))
       }}
     >
-      {formError && (
-        <p role="alert" className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800">{formError}</p>
-      )}
-      <input type="hidden" name="locale" value={locale} />
-      <input type="hidden" name="path" value={path ?? ''} />
-      {path && (
-        <p className="text-sm">
-          <span className="block font-medium">{t.page}</span>
-          <span className="text-subtle [overflow-wrap:anywhere]">{path}</span>
-        </p>
-      )}
+      <fieldset disabled={!ready} className="waits min-w-0 space-y-5">
+        {formError && (
+          <p role="alert" className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800">{formError}</p>
+        )}
+        <input type="hidden" name="locale" value={locale} />
+        <input type="hidden" name="path" value={path ?? ''} />
+        {path && (
+          <p className="text-sm">
+            <span className="block font-medium">{t.page}</span>
+            <span className="text-subtle [overflow-wrap:anywhere]">{path}</span>
+          </p>
+        )}
 
-      <div>
-        <label htmlFor="rf-kind" className="block text-sm font-medium">{t.kind}</label>
-        <select
-          id="rf-kind"
-          name="kind"
-          required
-          className={`${field} sm:max-w-xs`}
-          value={kind}
-          onChange={(e) => setKind(e.target.value)}
-          aria-invalid={kindError !== '' || undefined}
-          aria-describedby={kindError ? 'rf-kind-err' : undefined}
-        >
-          <option value="">{t.kindChoose}</option>
-          {REPORT_KINDS.map((k) => (
-            <option key={k} value={k}>{t.kinds[k]}</option>
-          ))}
-        </select>
-        {kindError && <p id="rf-kind-err" role="alert" className="mt-1 text-sm text-red-700">{kindError}</p>}
-      </div>
+        <div>
+          <label htmlFor="rf-kind" className="block text-sm font-medium">{t.kind}</label>
+          <select
+            id="rf-kind"
+            name="kind"
+            required
+            className={`${field} sm:max-w-xs`}
+            value={kind}
+            onChange={(e) => setKind(e.target.value)}
+            aria-invalid={kindError !== '' || undefined}
+            aria-describedby={kindError ? 'rf-kind-err' : undefined}
+          >
+            <option value="">{t.kindChoose}</option>
+            {REPORT_KINDS.map((k) => (
+              <option key={k} value={k}>{t.kinds[k]}</option>
+            ))}
+          </select>
+          {kindError && <p id="rf-kind-err" role="alert" className="mt-1 text-sm text-red-700">{kindError}</p>}
+        </div>
 
-      <div>
-        <label htmlFor="rf-message" className="block text-sm font-medium">{t.message}</label>
-        <textarea
-          id="rf-message"
-          name="message"
-          required
-          rows={6}
-          className={field}
-          value={message}
-          onChange={(e) => setMessage(e.target.value)}
-          aria-invalid={messageError !== '' || undefined}
-          aria-describedby={`rf-message-hint rf-message-count${messageError ? ' rf-message-err' : ''}`}
-        />
-        <p className="flex items-start justify-between gap-4 text-xs text-subtle">
-          <span id="rf-message-hint">{kind === 'takedown' ? t.messageHintTakedown : t.messageHint}</span>
-          <span id="rf-message-count" className={`shrink-0 tabular-nums ${n > REPORT_MAX ? 'text-red-700' : ''}`}>
-            {count.replace('{n}', String(n)).replace('{max}', REPORT_MAX.toLocaleString('en-US'))}
-          </span>
-        </p>
-        {messageError && <p id="rf-message-err" role="alert" className="mt-1 text-sm text-red-700">{messageError}</p>}
-      </div>
+        <div>
+          <label htmlFor="rf-message" className="block text-sm font-medium">{t.message}</label>
+          <textarea
+            id="rf-message"
+            name="message"
+            required
+            rows={6}
+            className={field}
+            value={message}
+            onChange={(e) => setMessage(e.target.value)}
+            aria-invalid={messageError !== '' || undefined}
+            aria-describedby={`rf-message-hint rf-message-count${messageError ? ' rf-message-err' : ''}`}
+          />
+          <p className="flex items-start justify-between gap-4 text-xs text-subtle">
+            <span id="rf-message-hint">{kind === 'takedown' ? t.messageHintTakedown : t.messageHint}</span>
+            <span id="rf-message-count" className={`shrink-0 tabular-nums ${n > REPORT_MAX ? 'text-red-700' : ''}`}>
+              {count.replace('{n}', String(n)).replace('{max}', REPORT_MAX.toLocaleString('en-US'))}
+            </span>
+          </p>
+          {messageError && <p id="rf-message-err" role="alert" className="mt-1 text-sm text-red-700">{messageError}</p>}
+        </div>
 
-      {/* Trap for bots: people never see or reach it. */}
-      <div aria-hidden="true" className="absolute -left-[9999px] h-px w-px overflow-hidden">
-        <label htmlFor="rf-website">Website</label>
-        <input id="rf-website" type="text" name="website" tabIndex={-1} autoComplete="off" defaultValue="" />
-      </div>
+        {/* Trap for bots: people never see or reach it. */}
+        <div aria-hidden="true" className="absolute -left-[9999px] h-px w-px overflow-hidden">
+          <label htmlFor="rf-website">Website</label>
+          <input id="rf-website" type="text" name="website" tabIndex={-1} autoComplete="off" defaultValue="" />
+        </div>
 
-      <p className="text-sm text-subtle">{t.noReply}</p>
-      <button type="submit" disabled={pending} className="btn-primary disabled:opacity-60">
-        {pending ? t.submitting : t.submit}
-      </button>
+        <p className="text-sm text-subtle">{t.noReply}</p>
+        <button type="submit" disabled={pending} className="btn-primary disabled:opacity-60">
+          {pending ? t.submitting : t.submit}
+        </button>
+      </fieldset>
     </form>
   )
 }

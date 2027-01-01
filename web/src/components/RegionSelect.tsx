@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useOptimistic, useState, startTransition } from 'react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import type { Locale } from '@/i18n/config'
+import { useReady } from '@/lib/use-ready'
 
 type Region = 'all' | 'tw' | 'us'
 
@@ -57,11 +58,13 @@ function Select({
 }) {
   // Shows the new choice while the page is loading, then whatever the URL says.
   const [value, setValue] = useOptimistic(current)
+  const ready = useReady()
   return (
     <label className="flex items-center gap-2 text-sm">
       <span className="text-subtle">{labels.label}</span>
       <select
         value={value}
+        disabled={!ready || !onChange}
         onChange={(e) => {
           const region = e.target.value as Region
           startTransition(() => {
@@ -69,7 +72,7 @@ function Select({
             onChange?.(region)
           })
         }}
-        className="h-11 rounded-lg border border-line bg-surface py-0 pl-2.5 lg:h-8"
+        className="waits h-11 rounded-lg border border-line bg-surface py-0 pl-2.5 lg:h-8"
       >
         <option value="all">{labels.all}</option>
         <option value="tw">{labels.tw}</option>

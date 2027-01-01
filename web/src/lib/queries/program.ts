@@ -1,6 +1,6 @@
 import 'server-only'
 import { sql } from '@/db/client'
-import type { SieveStep, TwApplyRequirement, UacSubject } from '@/db/types'
+import type { SieveStep, TwApplyRequirement, TwStarDetail, TwTechDetail, TwTechRequirement, UacSubject } from '@/db/types'
 import { familyOf, outdatedYears, type ProgramYears, type Sibling } from '@/lib/program-family'
 import { getUsAdmission, type UsAdmission } from './school'
 
@@ -34,6 +34,11 @@ export type ProgramDetail = {
     source: Src
     fetchedAt: string
   }[]
+  twTech: {
+    rules: { year: number; requirement: TwTechRequirement; source: Src; fetchedAt: string }[]
+    results: { year: number; minScore: number; subjects: UacSubject[]; apcs: TwTechDetail['apcs'] | null; source: Src; fetchedAt: string }[]
+  }
+  twStar: { year: number; admittedCount: number | null; detail: TwStarDetail; source: Src; fetchedAt: string }[]
   /** US programs always show the school-level ('all') data. */
   us: (UsAdmission & { isSchoolLevel: true }) | null
   /** Taiwan: other programmes of the school with the same base name (醫學系 / 醫學系(自費)). */
@@ -66,14 +71,19 @@ export function toNum(v: number | string | null | undefined): number | null {
 /** Every named programme of a school with the years each block has data for. */
 async function listProgramYears(institutionId: number): Promise<ProgramYears[]> {
   return sql<ProgramYears[]>`
-    select p.id, p.name_zh as "nameZh",
+    select p.id, p.name_zh as "nameZh", p.name_en as "nameEn",
            coalesce((select array_agg(distinct r.year) from admission_requirement r
                      where r.program_id = p.id and r.pathway = 'tw_apply'), '{}') as apply,
            coalesce((select array_agg(distinct a.year) from admission_stat a
                      where a.program_id = p.id and a.pathway = 'tw_apply'
                        and a.sieve is not null and jsonb_array_length(a.sieve) > 0), '{}') as sieve,
            coalesce((select array_agg(distinct a.year) from admission_stat a
-                     where a.program_id = p.id and a.pathway = 'tw_distribution'), '{}') as distribution
+                     where a.program_id = p.id and a.pathway = 'tw_distribution'), '{}') as distribution,
+           coalesce((select array_agg(distinct x.year) from (
+                       select r.year from admission_requirement r where r.program_id = p.id and r.pathway = 'tw_tech'
+                       union select a.year from admission_stat a where a.program_id = p.id and a.pathway = 'tw_tech') x), '{}') as tech,
+           coalesce((select array_agg(distinct a.year) from admission_stat a
+                     where a.program_id = p.id and a.pathway = 'tw_star'), '{}') as star
     from program p
     where p.institution_id = ${institutionId}
     order by p.name_zh, p.id`
@@ -128,7 +138,7 @@ export async function getProgram(id: number): Promise<ProgramDetail | null> {
     const [all] = await sql<{ id: number }[]>`
       select id from program where institution_id = ${p.inst_id} and code = 'all' limit 1`
     const us = all ? { ...(await getUsAdmission(all.id)), isSchoolLevel: true as const } : null
-    return { ...base, twApply: [], twSieve: [], twDistribution: [], us, siblings: [], outdatedYears: null }
+    return { ...base, twApply: [], twSieve: [], twDistribution: [], twTech: { rules: [], results: [] }, twStar: [], us, siblings: [], outdatedYears: null }
   }
 
   const applyRows = await sql<(Row & { year: number; requirement: TwApplyRequirement })[]>`
@@ -156,6 +166,29 @@ export async function getProgram(id: number): Promise<ProgramDetail | null> {
       order by a.year, a.fetched_at desc, a.id desc) x
     order by year desc limit 3`
 
+  const techRules = await sql<(Row & { year: number; requirement: TwTechRequirement })[]>`
+    select * from (
+      select distinct on (r.year) r.year, r.requirement, s.name as source_name, r.source_url, r.fetched_at
+      from admission_requirement r join source s on s.id = r.source_id
+      where r.program_id = ${id} and r.pathway = 'tw_tech'
+      order by r.year, r.fetched_at desc, r.id desc) x
+    order by year desc limit 3`
+  const techResults = await sql<(Row & { year: number; min_score: number; subjects: UacSubject[] | null; detail: TwTechDetail | null })[]>`
+    select * from (
+      select distinct on (a.year) a.year, a.min_score::float8 as min_score, a.subjects, a.detail,
+             s.name as source_name, a.source_url, a.fetched_at
+      from admission_stat a join source s on s.id = a.source_id
+      where a.program_id = ${id} and a.pathway = 'tw_tech' and a.min_score is not null
+      order by a.year, a.fetched_at desc, a.id desc) x
+    order by year desc limit 3`
+  const starRows = await sql<(Row & { year: number; admitted_count: number | null; detail: TwStarDetail })[]>`
+    select * from (
+      select distinct on (a.year) a.year, a.admitted_count, a.detail, s.name as source_name, a.source_url, a.fetched_at
+      from admission_stat a join source s on s.id = a.source_id
+      where a.program_id = ${id} and a.pathway = 'tw_star' and a.detail is not null
+      order by a.year, a.fetched_at desc, a.id desc) x
+    order by year desc limit 3`
+
   const schoolYears = await listProgramYears(p.inst_id)
 
   const src = (r: Row): Src => ({ name: r.source_name, url: r.source_url })
@@ -175,6 +208,24 @@ export async function getProgram(id: number): Promise<ProgramDetail | null> {
       admittedCount: r.admitted_count,
       subjects: r.subjects ?? [],
       tiebreak: r.tiebreak,
+      source: src(r),
+      fetchedAt: iso(r.fetched_at),
+    })),
+    twTech: {
+      rules: techRules.map((r) => ({ year: r.year, requirement: r.requirement, source: src(r), fetchedAt: iso(r.fetched_at) })),
+      results: techResults.map((r) => ({
+        year: r.year,
+        minScore: r.min_score,
+        subjects: r.subjects ?? [],
+        apcs: r.detail?.apcs ?? null,
+        source: src(r),
+        fetchedAt: iso(r.fetched_at),
+      })),
+    },
+    twStar: starRows.map((r) => ({
+      year: r.year,
+      admittedCount: r.admitted_count,
+      detail: r.detail,
       source: src(r),
       fetchedAt: iso(r.fetched_at),
     })),

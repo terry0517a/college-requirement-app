@@ -404,3 +404,23 @@ test.describe('cases on school, program and compare pages', () => {
     await expect(zero.locator('a[href="/zh/cases?school=1&program=102"]')).toHaveText('0')
   })
 })
+
+// What was typed before the page's scripts ran used to be lost without a word.
+test('the case and report forms take answers only once they can keep them', async ({ page }) => {
+  for (const [path, field] of [['/zh/cases/new', '學校'], ['/zh/report', '說明']] as const) {
+    let release = () => {}
+    const held = new Promise<void>((r) => (release = r))
+    await page.route(/\/_next\/static\/.*\.js/, async (route) => {
+      await held
+      await route.continue()
+    })
+    await page.goto(path, { waitUntil: 'commit' })
+    const box = page.getByLabel(field).first()
+    await expect(box).toBeVisible()
+    await expect(box).toBeDisabled()
+    release()
+    await box.fill('臺灣')
+    await expect(box).toHaveValue('臺灣')
+    await page.unroute(/\/_next\/static\/.*\.js/)
+  }
+})

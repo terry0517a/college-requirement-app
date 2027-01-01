@@ -209,3 +209,21 @@ test('four programs on a phone: two whole columns, fixed labels, and a way to th
   await page.getByRole('link', { name: '移除 Test-Optional College' }).click()
   await expect(page.getByText('第 2–3 個，共 3 個')).toBeVisible()
 })
+
+// On a slow phone the page shows seconds before its scripts run. A tap in that time used to be lost
+// without a word, and the comparison then opened with a program missing.
+test('a program added before the scripts have run is not lost', async ({ page }) => {
+  let release = () => {}
+  const held = new Promise<void>((r) => (release = r))
+  await page.route(/\/_next\/static\/.*\.js/, async (route) => {
+    await held
+    await route.continue()
+  })
+  await page.goto('/zh/programs/101', { waitUntil: 'commit' })
+  const button = page.getByRole('button', { name: '加入比較' })
+  await expect(button).toBeVisible()
+  await expect(button).toBeDisabled()
+  release()
+  await button.click()
+  await expect(page.getByText('已選 1 個校系')).toBeVisible()
+})

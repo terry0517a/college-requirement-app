@@ -21,7 +21,7 @@ export function specialOf(nameZh: string | null): Special | null {
 export function latestSieveYear(data: FitData): number | null {
   let latest: number | null = null
   for (const p of data.programs) {
-    const y = p.tw?.sieve?.year
+    const y = p.tw?.sieve?.year ?? p.tw?.tech?.year
     if (y !== undefined && (latest === null || y > latest)) latest = y
   }
   return latest
@@ -32,6 +32,6 @@ export function latestSieveYear(data: FitData): number | null {
  * closed, or not published yet), else null. Without screening results its standards' year counts.
  */
 export function oldYearOf(program: FitProgram, latest: number | null): number | null {
-  const year = program.tw?.sieve?.year ?? program.tw?.thresholds?.year
+  const year = program.tw?.sieve?.year ?? program.tw?.thresholds?.year ?? program.tw?.tech?.year
   return latest !== null && year !== undefined && year < latest ? year : null
 }

@@ -72,6 +72,21 @@ test('newest placement score and its year come with each program', async () => {
   expect(by['歷史學系'].distribution).toBeNull()
 })
 
+test('TW school: city, fees per year and the marks of the other routes, each with its source', async () => {
+  const s = (await getSchool(1))!
+  expect(s.institution).toMatchObject({ city: '臺北市', placeSource: { name: '教育部' } })
+  expect(s.twTuition.map((y) => [y.year, y.fees])).toEqual([
+    [2025, [{ college: '文法學院', amount: 24580 }, { college: '醫學系', amount: 38620 }]],
+    [2024, [{ college: '文法學院', amount: 24000 }]],
+  ])
+  expect(s.sources.filter((x) => x.name === '教育部').map((x) => x.block)).toEqual(['place', 'cost'])
+  expect(s.programs.find((p) => p.id === 103)).toMatchObject({ hasStar: true, hasTech: false, tech: null })
+  const c = (await getSchool(2))!
+  expect(c.programs.find((p) => p.id === 202)).toMatchObject({ hasTech: true, tech: { year: 2026, minScore: 80 }, oldOnly: false })
+  expect(c.twSources.map((x) => x.name)).toEqual(['大學考試入學分發委員會', '技專校院招生委員會聯合會'])
+  expect(c.twTuition).toEqual([])
+})
+
 describe('programs with only old data', () => {
   const ids = [7001, 7002, 7003, 7004, 7005]
   const clean = async () => {
@@ -104,6 +119,7 @@ describe('programs with only old data', () => {
       舊分發學系: true,
       無領域學系: false,
       建築學系: false, // no data at all is not "old data"
+      工業管理系: false,
     })
   })
   test('programs without a field come last', async () => {

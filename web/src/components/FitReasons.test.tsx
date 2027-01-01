@@ -61,3 +61,10 @@ test('a screen the site cannot compare is named in words a visitor knows', () =>
 test('an unknown subject is shown as it is', () => {
   expect(reasonText({ key: 'unknownSubject', params: { subject: 'APCS觀念' } }, en.fit, 'en')).toContain('APCS觀念')
 })
+
+test('the technical university reason gives both scores, the gap and the scale', () => {
+  const tech = (score: number, min: number) => ({ key: 'techMargin' as const, params: { score, min, year: 2026, margin: Math.round((score - min) * 100) / 100 } })
+  expect(reasonText(tech(80, 74.29), zh.fit)).toBe('四技申請：你的學測加權平均 80，2026 年最低 74.29（高 5.71 分，滿分 100）')
+  expect(reasonText(tech(70, 74.29), zh.fit)).toBe('四技申請：你的學測加權平均 70，2026 年最低 74.29（差 4.29 分，滿分 100）')
+  expect(reasonText(tech(70, 70), en.fit, 'en')).toContain('exactly at the cut-off')
+})

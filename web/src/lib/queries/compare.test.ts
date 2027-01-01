@@ -36,11 +36,19 @@ test('US item uses school-level data, has tuition, strengths and url-bearing sou
   // every block says which source and year it came from, each once
   expect(new Set(tw.sources.map((s) => `${s.url}\n${s.topic}\n${s.year}`)).size).toBe(tw.sources.length)
   expect(tw.sources.map((s) => [s.topic, s.year])).toEqual([
-    ['program', null], ['requirement', 2026], ['admission', 2026], ['admission', 2025], ['admission', 2024], ['strengths', null],
+    ['program', null], ['requirement', 2026], ['admission', 2026], ['admission', 2025], ['admission', 2024],
+    ['tuition', 2025], ['strengths', null],
   ])
   expect(us.sources.filter((s) => s.topic === 'tuition').map((s) => s.year)).toEqual([2024])
   expect(tw.topStrengthFields.length).toBeLessThanOrEqual(3)
   expect(tw.requirementSummary).toMatchObject({ kind: 'tw_apply', year: 2026 })
+  expect(tw.twTuition).toEqual({ year: 2025, min: 24580, max: 38620 })
+  expect(us.twTuition).toBeNull()
+})
+test('a technical university programme is compared by its published minimum', async () => {
+  const [tech] = await getCompareItems([202])
+  expect(tech.requirementSummary).toEqual({ kind: 'tw_tech', year: 2026, minScore: 80 })
+  expect(tech.sources.map((s) => [s.name, s.topic, s.year])).toContainEqual(['技專校院招生委員會聯合會', 'requirement', 2026])
 })
 test('empty input', async () => {
   expect(await getCompareItems([])).toEqual([])

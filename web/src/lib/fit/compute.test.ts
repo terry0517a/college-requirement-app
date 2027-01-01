@@ -246,3 +246,28 @@ test('summarize counts tiers', () => {
   expect(summarize([r('reach'), r('reach'), r('match'), r('insufficient')])).toEqual({ reach: 2, match: 1, safety: 0, insufficient: 1 })
   expect(TIER_ORDER).toEqual(['reach', 'match', 'safety', 'insufficient'])
 })
+
+describe('technical university application (四技申請入學)', () => {
+  const tech = (min: number, weights: Record<string, number> = { 國文: 1, 英文: 2, 數學A: 2, 自然: 2 }) =>
+    prog(105, { sieve: null, thresholds: null, tech: { year: 2026, weights, min, source: prov } })
+  // 12 + 2×11 + 2×11 + 2×11 = 78 weighted levels out of 105
+  const exact = tw({ 國文: 12, 英文: 11, 數學A: 11, 自然: 11 })
+  test('the weighted average is compared with the published minimum, both on a scale of 100', () => {
+    const r = computeFit(exact, tech(74.29), ntu)
+    expect(r.tier).toBe('match')
+    expect(r.reasons[0]).toMatchObject({ key: 'techMargin', params: { score: 74.29, min: 74.29, margin: 0, year: 2026 } })
+  })
+  test('below is reach; the gap in levels decides between match and safety', () => {
+    expect(computeFit(tw({ 國文: 11, 英文: 11, 數學A: 11, 自然: 11 }), tech(74.29), ntu).tier).toBe('reach')
+    expect(computeFit(tw({ 英文: 12, 數學A: 12 }), tech(73.33, { 英文: 1, 數學A: 1 }), ntu).tier).toBe('match') // 24 against 22
+    expect(computeFit(tw({ 英文: 13, 數學A: 12 }), tech(73.33, { 英文: 1, 數學A: 1 }), ntu).tier).toBe('safety') // 25 against 22
+  })
+  test('a missing subject or a minimum of 0 cannot be compared', () => {
+    expect(computeFit(tw({ 國文: 12 }), tech(74.29), ntu).reasons[0]).toMatchObject({ key: 'missingSubject', params: { subject: '英文' } })
+    expect(computeFit(exact, tech(0), ntu)).toMatchObject({ tier: 'insufficient', reasons: [{ key: 'noSieve' }] })
+  })
+  test('individual application comes first where a programme has both', () => {
+    const both = prog(106, { ...p101.tw!, tech: { year: 2026, weights: { 英文: 1 }, min: 10, source: prov } })
+    expect(computeFit(tw({ 英文: 15, 自然: 15, 數學A: 15 }), both, ntu).reasons[0].key).toBe('sieveMargin')
+  })
+})

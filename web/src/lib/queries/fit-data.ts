@@ -1,6 +1,6 @@
 import 'server-only'
 import { sql } from '@/db/client'
-import type { SieveStep, TwApplyRequirement } from '@/db/types'
+import type { SieveStep, TwApplyRequirement, UacSubject } from '@/db/types'
 import type { FitData, FitInstitution, FitProgram, Prov } from '@/lib/fit/types'
 import { otherScreens, thresholdEntries } from '@/lib/tw-terms'
 import { toNum } from './program'
@@ -38,6 +38,7 @@ export async function getFitData(country: 'TW' | 'US'): Promise<FitData> {
   const tuitionMap = new Map<number, FitInstitution['tuition']>()
   const sieveMap = new Map<number, NonNullable<FitProgram['tw']>['sieve']>()
   const thrMap = new Map<number, NonNullable<FitProgram['tw']>['thresholds']>()
+  const techMap = new Map<number, NonNullable<FitProgram['tw']>['tech']>()
 
   if (country === 'US') {
     const sat = await sql<(ProvRow & { institution_id: number; year: number; p25: number; p75: number })[]>`
@@ -102,6 +103,16 @@ export async function getFitData(country: 'TW' | 'US'): Promise<FitData> {
       for (const screen of otherScreens(r.requirement)) values[screen] = '—'
       if (Object.keys(values).length) thrMap.set(r.program_id, { year: r.year, values, source: prov(r) })
     }
+    const techs = await sql<(ProvRow & { program_id: number; year: number; min: number; subjects: UacSubject[] })[]>`
+      select distinct on (a.program_id) a.program_id, a.year, a.min_score::float8 as min, a.subjects,
+             s.name as source_name, a.source_url, a.fetched_at
+      from admission_stat a join source s on s.id = a.source_id
+      where a.pathway = 'tw_tech' and a.min_score is not null
+      order by a.program_id, a.year desc, a.fetched_at desc, a.id desc`
+    for (const r of techs) {
+      const weights = Object.fromEntries(r.subjects.map((s) => [s.subject, s.weight]))
+      techMap.set(r.program_id, { year: r.year, weights, min: r.min, source: prov(r) })
+    }
   }
 
   const institutions: FitInstitution[] = insts.map((i) => ({
@@ -117,6 +128,7 @@ export async function getFitData(country: 'TW' | 'US'): Promise<FitData> {
   const programs: FitProgram[] = progRows.map((p) => {
     const sieve = sieveMap.get(p.id) ?? null
     const thresholds = thrMap.get(p.id) ?? null
+    const tech = techMap.get(p.id) ?? null
     return {
       id: p.id,
       instId: p.institution_id,
@@ -124,7 +136,7 @@ export async function getFitData(country: 'TW' | 'US'): Promise<FitData> {
       nameEn: p.name_en,
       field: p.field_code,
       code: p.code,
-      tw: sieve || thresholds ? { sieve, thresholds } : null,
+      tw: sieve || thresholds || tech ? { sieve, thresholds, ...(tech ? { tech } : {}) } : null,
     }
   })
   return { institutions, programs }

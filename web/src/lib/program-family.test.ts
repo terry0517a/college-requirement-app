@@ -11,7 +11,9 @@ test('baseName drops brackets and lettered groups', () => {
   expect(baseName(null)).toBe('')
 })
 
-const row = (id: number, nameZh: string, apply: number[], sieve: number[], distribution: number[]) => ({ id, nameZh, apply, sieve, distribution })
+const row = (id: number, nameZh: string, apply: number[], sieve: number[], distribution: number[], tech: number[] = [], star: number[] = []) => ({
+  id, nameZh, nameEn: null, apply, sieve, distribution, tech, star,
+})
 
 test('familyOf lists the other programmes with the same base name', () => {
   const rows = [
@@ -20,7 +22,7 @@ test('familyOf lists the other programmes with the same base name', () => {
     row(3, '牙醫學系', [2027], [2026], [2026]),
     row(4, '獸醫學系', [2027], [], []),
   ]
-  expect(familyOf(1, rows)).toEqual([{ id: 2, nameZh: '醫學系(自費)', apply: false, sieve: false, distribution: true }])
+  expect(familyOf(1, rows)).toEqual([{ id: 2, nameZh: '醫學系(自費)', nameEn: null, apply: false, sieve: false, distribution: true, tech: false, star: false }])
   expect(familyOf(3, rows)).toEqual([])
   expect(familyOf(99, rows)).toEqual([])
 })
@@ -32,6 +34,8 @@ test('outdatedYears: only when no block reaches the newest year the school has f
     row(3, '只有分發學系', [], [], [2026]),
     row(4, '音樂學系(鋼琴)', [2026], [2026], []),
     row(5, '沒有資料學系', [], [], []),
+    row(6, '只有繁星學系', [], [], [], [], [2026]),
+    row(7, '舊繁星學系', [2025], [], [], [], [2025]),
   ]
   expect(outdatedYears(1, rows)).toBeNull()
   expect(outdatedYears(2, rows)).toEqual([2024, 2025])
@@ -39,4 +43,6 @@ test('outdatedYears: only when no block reaches the newest year the school has f
   expect(outdatedYears(3, rows)).toBeNull()
   expect(outdatedYears(4, rows)).toBeNull()
   expect(outdatedYears(5, rows)).toBeNull()
+  expect(outdatedYears(6, rows)).toBeNull()
+  expect(outdatedYears(7, rows)).toEqual([2025])
 })

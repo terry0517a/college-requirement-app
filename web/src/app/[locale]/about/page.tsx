@@ -33,10 +33,13 @@ export default async function AboutPage({ params }: PageProps<'/[locale]/about'>
     [t.scopeTwStandards, years.twStandards],
     [t.scopeTwScreening, years.twScreening],
     [t.scopeTwPlacement, years.twPlacement],
+    [t.scopeTwStar, years.twStar],
+    [t.scopeTwTech, years.twTech],
+    [t.scopeTwTuition, years.twTuition],
     [t.scopeUsAdmission, years.usAdmission],
     [t.scopeUsTuition, years.usTuition],
   ] as const
-  const notCovered = [t.scopeNotTech, t.scopeNotStar, t.scopeNotTuition, t.scopeNotStage2, t.scopeNotCc]
+  const notCovered = [t.scopeNotVocational, t.scopeNotStage2, t.scopeNotCc]
   const exampleYear = years.twScreening.at(-1) ?? years.twPlacement.at(-1) ?? 2026
   const n = (x: number) => x.toLocaleString('en-US')
   // Names and licences as the database has them, unless this page knows a translation.
@@ -44,6 +47,7 @@ export default async function AboutPage({ params }: PageProps<'/[locale]/about'>
   const licenses: Record<string, string | undefined> = {
     '公開資料（政府資訊）': t.licenseGov,
     'Public domain (U.S. Government work)': t.licenseUsGov,
+    '政府資料開放授權條款－第1版': t.licenseOgdl,
   }
   const fitRefs = new Map<object, string>([
     [gsatStandards.source, t.fitRefStandards],
@@ -57,6 +61,9 @@ export default async function AboutPage({ params }: PageProps<'/[locale]/about'>
     [t.scheduleUac, t.scheduleUacWhen],
     [t.scheduleScorecard, t.scheduleScorecardWhen],
     [t.scheduleCac, t.scheduleCacWhen],
+    [t.scheduleStar, t.scheduleStarWhen],
+    [t.scheduleMoe, t.scheduleMoeWhen],
+    [t.scheduleJctv, t.scheduleJctvWhen],
   ]
   const h2 = 'section-title'
   const sep = locale === 'zh' ? '：' : ': '
@@ -107,6 +114,7 @@ export default async function AboutPage({ params }: PageProps<'/[locale]/about'>
       <section className="space-y-4">
         <h2 className={h2}>{t.sourcesTitle}</h2>
         <p>{t.sourcesIntro}</p>
+        <p>{t.programNames}</p>
         <ul className="space-y-2">
           {sources.map((s) => {
             const href = safeHttpUrl(s.url)
@@ -150,6 +158,7 @@ export default async function AboutPage({ params }: PageProps<'/[locale]/about'>
       <section className="space-y-4">
         <h2 className={h2}>{t.fitTitle}</h2>
         <p>{t.fitTaiwan}</p>
+        <p>{t.fitTech}</p>
         <p>{t.fitUs}</p>
         <p>{t.fitConvert}</p>
         <h3 className="font-semibold">{t.fitSourcesTitle}</h3>
